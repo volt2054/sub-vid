@@ -7,16 +7,16 @@ console.log(audioInput);
 if(audioInput) {
   audioInput.addEventListener("change", async () => {
     let audioFile = audioInput.files?.[0];
+    if(!audioFile) return;
 
-    console.log(audioFile)
+    const bytes = await audioFile.arrayBuffer();
+    if(!bytes) return;
 
-    console.log("changes");
+    let audioContext = new AudioContext();
 
-    const bytes = await audioFile?.arrayBuffer();
-    console.log(bytes?.byteLength);
+    let audio = await audioContext.decodeAudioData(bytes)
+    console.log(audio.duration);
 
-    if (bytes?.byteLength == audioFile?.size) {
-      console.log("match")
-    }
+    await audioContext.close();
   });
 }

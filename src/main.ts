@@ -5,6 +5,11 @@ const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
 const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status");
 const transcriptResult = document.querySelector<HTMLParagraphElement>("#transcript-result");
 
+function loadTranscribe() {
+  return pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en");
+}
+
+let transcriberPromise: ReturnType<typeof loadTranscribe> | undefined;
 
 if(audioInput && audioStatus && transcriptResult) {
   audioInput.addEventListener("change", async () => {
@@ -38,11 +43,12 @@ if(audioInput && audioStatus && transcriptResult) {
       let samples = rendered.getChannelData(0);
       console.log(samples.length);
 
-      audioStatus.textContent = `Loading Whisper Model...`;
-
-
-      const transcribe = await pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en");
-      console.log("Whisper loaded");
+      if(!transcriberPromise) {
+        console.log("loading")
+        audioStatus.textContent = `Loading Whisper Model...`;
+        transcriberPromise = loadTranscribe();
+      }
+      const transcribe = await transcriberPromise;
 
       audioStatus.textContent = "Transcribing...";
       let result = await transcribe(samples)

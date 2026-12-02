@@ -1,4 +1,5 @@
 import './style.css'
+import { pipeline } from "@huggingface/transformers";
 
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
 const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status");

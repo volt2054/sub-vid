@@ -14,5 +14,8 @@
     "@vitejs/devtools-vite": "^0.8.3",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2"
   }
 }

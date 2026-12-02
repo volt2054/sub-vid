@@ -4,6 +4,7 @@ import { pipeline } from "@huggingface/transformers";
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
 const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status");
 const transcriptResult = document.querySelector<HTMLParagraphElement>("#transcript-result");
+const copyButton = document.querySelector<HTMLButtonElement>("#copy-button");
 
 function loadTranscribe() {
   return pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en");
@@ -11,7 +12,7 @@ function loadTranscribe() {
 
 let transcriberPromise: ReturnType<typeof loadTranscribe> | undefined;
 
-if(audioInput && audioStatus && transcriptResult) {
+if(audioInput && audioStatus && transcriptResult && copyButton) {
   audioInput.addEventListener("change", async () => {
     let audioFile = audioInput.files?.[0];
     if(!audioFile) return;
@@ -24,9 +25,10 @@ if(audioInput && audioStatus && transcriptResult) {
 
     try {
       audio = await audioContext.decodeAudioData(bytes)
-      console.log(audio.duration);
 
       audioStatus.textContent = `Processing file ${audioFile.name}`;
+
+      copyButton.disabled = true;
 
       let offlineContext = new OfflineAudioContext(1, Math.ceil(audio.duration * 16_000), 16_000);
 
@@ -37,14 +39,10 @@ if(audioInput && audioStatus && transcriptResult) {
 
       let rendered = await offlineContext.startRendering();
 
-      console.log(rendered.sampleRate);
-      console.log(rendered.numberOfChannels);
-
       let samples = rendered.getChannelData(0);
-      console.log(samples.length);
 
       if(!transcriberPromise) {
-        console.log("loading")
+        console.log("Loading Whisper")
         audioStatus.textContent = `Loading Whisper Model...`;
         transcriberPromise = loadTranscribe();
       }
@@ -53,14 +51,11 @@ if(audioInput && audioStatus && transcriptResult) {
       audioStatus.textContent = "Transcribing...";
       let result = await transcribe(samples)
 
-      console.log(result);
       audioStatus.textContent = "Transcription Complete";
 
       transcriptResult.textContent = result.text;
-      
+      copyButton.disabled = false;
 
-      
- 
     } catch (error) {
       audioStatus.textContent = "Couldn't read this file";
       transcriptResult.textContent = "";
@@ -72,5 +67,13 @@ if(audioInput && audioStatus && transcriptResult) {
 
 
     
+  });
+  copyButton.addEventListener("click", async () => {
+    let text = transcriptResult.textContent;
+    if (text) {
+      await navigator.clipboard.writeText(text);
+      audioStatus.textContent = "Transcript copied"
+    }
+
   });
 }

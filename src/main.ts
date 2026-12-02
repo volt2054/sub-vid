@@ -20,6 +20,21 @@ if(audioInput && audioStatus) {
 
       audioStatus.textContent = `${audioFile.name} - ${audio.duration.toFixed(1)}`;
 
+      let offlineContext = new OfflineAudioContext(1, Math.ceil(audio.duration * 16_000), 16_000);
+
+      let source = offlineContext.createBufferSource();
+      source.buffer = audio;
+      source.connect(offlineContext.destination);
+      source.start();
+
+      let rendered = await offlineContext.startRendering();
+
+      console.log(rendered.sampleRate);
+      console.log(rendered.numberOfChannels);
+
+      let samples = rendered.getChannelData(0);
+      console.log(samples.length);
+      
 
     } catch (error) {
       audioStatus.textContent = "Couldn't read this file";

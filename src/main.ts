@@ -6,8 +6,20 @@ const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status"
 const transcriptResult = document.querySelector<HTMLParagraphElement>("#transcript-result");
 const copyButton = document.querySelector<HTMLButtonElement>("#copy-button");
 
-function loadTranscribe() {
-  return pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en");
+function loadTranscribe(statusElement: HTMLParagraphElement) {
+
+
+  return pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", {
+    progress_callback: (info) => {
+      console.log(info);
+      if(info.status == "progress_total") {
+        console.log(info.progress);
+        statusElement.textContent = `Downloading Whisper... ${info.progress.toFixed(1).toString()}%;`
+      }
+    }
+  });
+
+
 }
 
 let transcriberPromise: ReturnType<typeof loadTranscribe> | undefined;
@@ -29,6 +41,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton) {
       audioStatus.textContent = `Processing file ${audioFile.name}`;
 
       copyButton.disabled = true;
+      audioInput.disabled = true;
 
       let offlineContext = new OfflineAudioContext(1, Math.ceil(audio.duration * 16_000), 16_000);
 
@@ -44,7 +57,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton) {
       if(!transcriberPromise) {
         console.log("Loading Whisper")
         audioStatus.textContent = `Loading Whisper Model...`;
-        transcriberPromise = loadTranscribe();
+        transcriberPromise = loadTranscribe(audioStatus);
       }
       const transcribe = await transcriberPromise;
 
@@ -62,6 +75,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton) {
       console.error(error);
       return;
     } finally {
+      audioInput.disabled = false;
       await audioContext.close();
     }
 

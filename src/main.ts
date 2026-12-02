@@ -19,7 +19,7 @@ if(audioInput && audioStatus) {
       audio = await audioContext.decodeAudioData(bytes)
       console.log(audio.duration);
 
-      audioStatus.textContent = `${audioFile.name} - ${audio.duration.toFixed(1)}`;
+      audioStatus.textContent = `Processing file ${audioFile.name}`;
 
       let offlineContext = new OfflineAudioContext(1, Math.ceil(audio.duration * 16_000), 16_000);
 
@@ -35,8 +35,22 @@ if(audioInput && audioStatus) {
 
       let samples = rendered.getChannelData(0);
       console.log(samples.length);
-      
 
+      audioStatus.textContent = `Loading Whisper Model...`;
+
+
+      const transcribe = await pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en");
+      console.log("Whisper loaded");
+
+      audioStatus.textContent = "Transcribing...";
+      let result = await transcribe(samples)
+
+      console.log(result);
+      audioStatus.textContent = "Transcription Complete";
+
+
+      
+ 
     } catch (error) {
       audioStatus.textContent = "Couldn't read this file";
       console.error(error);

@@ -3,8 +3,10 @@ import { pipeline } from "@huggingface/transformers";
 
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
 const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status");
+const transcriptResult = document.querySelector<HTMLParagraphElement>("#transcript-result");
 
-if(audioInput && audioStatus) {
+
+if(audioInput && audioStatus && transcriptResult) {
   audioInput.addEventListener("change", async () => {
     let audioFile = audioInput.files?.[0];
     if(!audioFile) return;
@@ -48,11 +50,14 @@ if(audioInput && audioStatus) {
       console.log(result);
       audioStatus.textContent = "Transcription Complete";
 
+      transcriptResult.textContent = result.text;
+      
 
       
  
     } catch (error) {
       audioStatus.textContent = "Couldn't read this file";
+      transcriptResult.textContent = "";
       console.error(error);
       return;
     } finally {

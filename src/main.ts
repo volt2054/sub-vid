@@ -1,10 +1,9 @@
 import './style.css'
 
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
+const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status");
 
-console.log(audioInput);
-
-if(audioInput) {
+if(audioInput && audioStatus) {
   audioInput.addEventListener("change", async () => {
     let audioFile = audioInput.files?.[0];
     if(!audioFile) return;
@@ -13,10 +12,24 @@ if(audioInput) {
     if(!bytes) return;
 
     let audioContext = new AudioContext();
+    let audio;
 
-    let audio = await audioContext.decodeAudioData(bytes)
-    console.log(audio.duration);
+    try {
+      audio = await audioContext.decodeAudioData(bytes)
+      console.log(audio.duration);
 
-    await audioContext.close();
+      audioStatus.textContent = `${audioFile.name} - ${audio.duration.toFixed(1)}`;
+
+
+    } catch (error) {
+      audioStatus.textContent = "Couldn't read this file";
+      console.error(error);
+      return;
+    } finally {
+      await audioContext.close();
+    }
+
+
+    
   });
 }

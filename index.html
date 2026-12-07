@@ -21,6 +21,15 @@
           <label for="audio-file">Choose an audio or video file</label>
           <input id="audio-file" type="file" accept="audio/*,video/*,.m4a,.mp4,.mov,.webm" />
           <p id="audio-status" role="status">No file selected</p>
+          <details class="settings">
+            <summary>Settings</summary>
+            <label for="whisper-model">Whisper model</label>
+            <select id="whisper-model" aria-describedby="model-help">
+              <option value="tiny">Tiny (faster)</option>
+              <option value="base">Base (more accurate)</option>
+            </select>
+            <p id="model-help">Applies to the next file. Each model downloads on first use.</p>
+          </details>
         </section>
 
         <section class="panel" aria-labelledby="transcript-title">

@@ -1,12 +1,13 @@
 import './style.css'
 import type { AutomaticSpeechRecognitionOutput } from "@huggingface/transformers";
-import type { TranscriptionMessage } from "./transcription.worker";
+import type { TranscriptionMessage, TranscriptionRequest } from "./transcription.worker";
 
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
 const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status");
 const transcriptResult = document.querySelector<HTMLParagraphElement>("#transcript-result");
 const copyButton = document.querySelector<HTMLButtonElement>("#copy-button");
 const timestampsButton = document.querySelector<HTMLButtonElement>("#timestamps-button");
+const modelSelect = document.querySelector<HTMLSelectElement>("#whisper-model");
 
 function formatTimestamp(seconds: number) {
   const tenths = Math.round(seconds * 10);
@@ -15,12 +16,12 @@ function formatTimestamp(seconds: number) {
   return `${String(minutes).padStart(2, "0")}:${remainder.padStart(4, "0")}`;
 }
 
-if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton) {
+if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect) {
   let worker: Worker | undefined;
   let plainText = "";
   let timestampText = "";
 
-  const transcribe = (samples: Float32Array) => {
+  const transcribe = (request: TranscriptionRequest) => {
     worker ??= new Worker(
       new URL("./transcription.worker.ts", import.meta.url),
       {type : "module"}
@@ -45,13 +46,18 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
         reject(new Error(event.message));
       };
 
-      transcriptionWorker.postMessage(samples, [samples.buffer]);
+      transcriptionWorker.postMessage(request, [request.samples.buffer]);
     });
   };
+
+  modelSelect.addEventListener("change", () => {
+    audioInput.value = "";
+  });
 
   audioInput.addEventListener("change", async () => {
     let file = audioInput.files?.[0];
     if(!file) return;
+    const model = modelSelect.value === "base" ? "base" : "tiny";
 
     audioStatus.textContent = `Reading audio from ${file.name}`;
     transcriptResult.textContent = "";
@@ -59,6 +65,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     timestampsButton.setAttribute("aria-pressed", "false");
     copyButton.disabled = true;
     audioInput.disabled = true;
+    modelSelect.disabled = true;
     let errorMessage = "Couldn't read the audio in this file. Check that it has a supported audio track.";
 
     try {
@@ -76,7 +83,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       let samples = rendered.getChannelData(0);
 
       errorMessage = "Couldn't transcribe this file. Try again.";
-      let result = await transcribe(samples);
+      let result = await transcribe({samples, model});
       plainText = result.text.trim();
       timestampText = (result.chunks ?? []).map(({timestamp: [start, end], text}) => {
         if(start == null) return text.trim();
@@ -94,6 +101,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       console.error(error);
     } finally {
       audioInput.disabled = false;
+      modelSelect.disabled = false;
     }
   });
 

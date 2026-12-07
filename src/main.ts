@@ -39,17 +39,17 @@ if(audioInput && audioStatus && transcriptResult && copyButton) {
   };
 
   audioInput.addEventListener("change", async () => {
-    let audioFile = audioInput.files?.[0];
-    if(!audioFile) return;
+    let file = audioInput.files?.[0];
+    if(!file) return;
 
-    audioStatus.textContent = `Processing file ${audioFile.name}`;
+    audioStatus.textContent = `Reading audio from ${file.name}`;
     transcriptResult.textContent = "";
     copyButton.disabled = true;
     audioInput.disabled = true;
-    let errorMessage = "Couldn't read this file";
+    let errorMessage = "Couldn't read the audio in this file. Check that it has a supported audio track.";
 
     try {
-      const bytes = await audioFile.arrayBuffer();
+      const bytes = await file.arrayBuffer();
       let audioContext = new AudioContext();
       let audio = await audioContext.decodeAudioData(bytes).finally(() => audioContext.close());
       let offlineContext = new OfflineAudioContext(1, Math.ceil(audio.duration * 16_000), 16_000);

@@ -12,15 +12,15 @@
 
       <header class="intro">
         <h1>Turn audio into text.</h1>
-        <p>Transcribe a file locally in your browser.</p>
+        <p>Transcribe audio and video files locally in your browser.</p>
       </header>
 
       <div class="workspace">
         <section class="panel upload" aria-labelledby="upload-title">
           <h2 id="upload-title">Source file</h2>
-          <label for="audio-file">Choose an audio file</label>
-          <input id="audio-file" type="file" accept="audio/*" />
-          <p id="audio-status" role="status">No audio selected</p>
+          <label for="audio-file">Choose an audio or video file</label>
+          <input id="audio-file" type="file" accept="audio/*,video/*,.m4a,.mp4,.mov,.webm" />
+          <p id="audio-status" role="status">No file selected</p>
         </section>
 
         <section class="panel" aria-labelledby="transcript-title">

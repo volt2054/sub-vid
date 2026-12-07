@@ -1,48 +1,57 @@
 import './style.css'
-import { pipeline } from "@huggingface/transformers";
+import type { TranscriptionMessage } from "./transcription.worker";
 
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
 const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status");
 const transcriptResult = document.querySelector<HTMLParagraphElement>("#transcript-result");
 const copyButton = document.querySelector<HTMLButtonElement>("#copy-button");
 
-function loadTranscribe(statusElement: HTMLParagraphElement) {
-
-
-  return pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", {
-    progress_callback: (info) => {
-      console.log(info);
-      if(info.status == "progress_total") {
-        console.log(info.progress);
-        statusElement.textContent = `Downloading Whisper... ${info.progress.toFixed(1).toString()}%;`
-      }
-    }
-  });
-
-
-}
-
-let transcriberPromise: ReturnType<typeof loadTranscribe> | undefined;
-
 if(audioInput && audioStatus && transcriptResult && copyButton) {
+  let worker: Worker | undefined;
+
+  const transcribe = (samples: Float32Array) => {
+    worker ??= new Worker(
+      new URL("./transcription.worker.ts", import.meta.url),
+      {type : "module"}
+    );
+    const transcriptionWorker = worker;
+
+    return new Promise<string>((resolve, reject) => {
+      transcriptionWorker.onmessage = (event: MessageEvent<TranscriptionMessage>) => {
+        const message = event.data;
+        if(message.type === "status") {
+          audioStatus.textContent = message.text;
+        } else if(message.type === "result") {
+          resolve(message.text);
+        } else {
+          reject(new Error(message.text));
+        }
+      };
+
+      transcriptionWorker.onerror = (event) => {
+        transcriptionWorker.terminate();
+        worker = undefined;
+        reject(new Error(event.message));
+      };
+
+      transcriptionWorker.postMessage(samples, [samples.buffer]);
+    });
+  };
+
   audioInput.addEventListener("change", async () => {
     let audioFile = audioInput.files?.[0];
     if(!audioFile) return;
 
-    const bytes = await audioFile.arrayBuffer();
-    if(!bytes) return;
-
-    let audioContext = new AudioContext();
-    let audio;
+    audioStatus.textContent = `Processing file ${audioFile.name}`;
+    transcriptResult.textContent = "";
+    copyButton.disabled = true;
+    audioInput.disabled = true;
+    let errorMessage = "Couldn't read this file";
 
     try {
-      audio = await audioContext.decodeAudioData(bytes)
-
-      audioStatus.textContent = `Processing file ${audioFile.name}`;
-
-      copyButton.disabled = true;
-      audioInput.disabled = true;
-
+      const bytes = await audioFile.arrayBuffer();
+      let audioContext = new AudioContext();
+      let audio = await audioContext.decodeAudioData(bytes).finally(() => audioContext.close());
       let offlineContext = new OfflineAudioContext(1, Math.ceil(audio.duration * 16_000), 16_000);
 
       let source = offlineContext.createBufferSource();
@@ -51,37 +60,23 @@ if(audioInput && audioStatus && transcriptResult && copyButton) {
       source.start();
 
       let rendered = await offlineContext.startRendering();
-
       let samples = rendered.getChannelData(0);
 
-      if(!transcriberPromise) {
-        console.log("Loading Whisper")
-        audioStatus.textContent = `Loading Whisper Model...`;
-        transcriberPromise = loadTranscribe(audioStatus);
-      }
-      const transcribe = await transcriberPromise;
+      errorMessage = "Couldn't transcribe this file. Try again.";
+      let text = (await transcribe(samples)).trim();
 
-      audioStatus.textContent = "Transcribing...";
-      let result = await transcribe(samples)
-
-      audioStatus.textContent = "Transcription Complete";
-
-      transcriptResult.textContent = result.text;
-      copyButton.disabled = false;
-
+      transcriptResult.textContent = text;
+      copyButton.disabled = !text;
+      audioStatus.textContent = text ? "Transcription complete" : "No speech detected";
     } catch (error) {
-      audioStatus.textContent = "Couldn't read this file";
-      transcriptResult.textContent = "";
+      audioStatus.textContent = errorMessage;
+      audioInput.value = "";
       console.error(error);
-      return;
     } finally {
       audioInput.disabled = false;
-      await audioContext.close();
     }
-
-
-    
   });
+
   copyButton.addEventListener("click", async () => {
     let text = transcriptResult.textContent;
     if (text) {

@@ -1,0 +1,187 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #211d34;
+  background: #f8f7fb;
+  line-height: 1.5;
+  --muted: #625c73;
+  --accent: #4930ad;
+  --border: #ddd8e9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+#app {
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 0 clamp(1rem, 4vw, 3rem) 3rem;
+}
+
+.brand {
+  margin: 0;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--accent);
+  font-weight: 750;
+}
+
+.intro {
+  margin: clamp(2.5rem, 7vw, 5rem) 0 2rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2.5rem, 7vw, 4.5rem);
+  line-height: 1.05;
+  letter-spacing: -.055em;
+}
+
+.intro p {
+  margin: .75rem 0 0;
+  color: var(--muted);
+  font-size: 1.125rem;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 1rem;
+}
+
+.panel {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: #fff;
+}
+
+.upload {
+  background: #f0ecff;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.upload label {
+  display: block;
+  margin: 1.25rem 0 .5rem;
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+#audio-file {
+  display: block;
+  width: 100%;
+  padding: .375rem;
+  border: 1px solid var(--border);
+  border-radius: .625rem;
+  background: #fff;
+  color: var(--muted);
+  font: inherit;
+  font-size: .875rem;
+}
+
+#audio-file::file-selector-button {
+  margin-right: .75rem;
+  padding: .625rem .875rem;
+  border: 0;
+  border-radius: .375rem;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#audio-file:enabled:hover::file-selector-button {
+  background: #38228d;
+}
+
+#audio-file:disabled::file-selector-button {
+  opacity: .55;
+  cursor: default;
+}
+
+#audio-status {
+  margin: .75rem 0 0;
+  color: var(--muted);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.transcript-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .625rem;
+}
+
+#copy-button {
+  padding: .5rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: #fff;
+  color: var(--accent);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#copy-button:enabled:hover {
+  background: #f0ecff;
+}
+
+#copy-button:disabled {
+  background: #f5f3f8;
+  color: var(--muted);
+  cursor: default;
+}
+
+#audio-file:focus-visible,
+#copy-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.transcript {
+  min-height: 11rem;
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: .625rem;
+  background: #f8f7fb;
+}
+
+.transcript p {
+  margin: 0;
+}
+
+#transcript-result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.empty-transcript {
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+#transcript-result:not(:empty) + .empty-transcript {
+  display: none;
+}
+
+@media (max-width: 44rem) {
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+}

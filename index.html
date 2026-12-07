@@ -7,22 +7,34 @@
     <title>Sub Vid</title>
   </head>
   <body>
-    <div id="app">
+    <main id="app">
+      <p class="brand">Sub Vid</p>
 
-      <h1>Sub Vid</h1>
-      <p>A website for locally transcribing video and audio files</p>
-      <label for="audio-file">Choose an audio/video file</label>
-      <input id="audio-file" type="file" accept="audio/*"/>
+      <header class="intro">
+        <h1>Turn audio into text.</h1>
+        <p>Transcribe a file locally in your browser.</p>
+      </header>
 
-      <p id="audio-status"> No audio selected </p>
+      <div class="workspace">
+        <section class="panel upload" aria-labelledby="upload-title">
+          <h2 id="upload-title">Source file</h2>
+          <label for="audio-file">Choose an audio file</label>
+          <input id="audio-file" type="file" accept="audio/*" />
+          <p id="audio-status" role="status">No audio selected</p>
+        </section>
 
-      <p id="transcript-result"></p>
-
-      <button id="copy-button" type="button" disabled>Copy Transcript</button>
-    </div>
+        <section class="panel" aria-labelledby="transcript-title">
+          <div class="transcript-header">
+            <h2 id="transcript-title">Transcript</h2>
+            <button id="copy-button" type="button" disabled>Copy transcript</button>
+          </div>
+          <div class="transcript">
+            <p id="transcript-result"></p>
+            <p class="empty-transcript">Your transcript will appear here.</p>
+          </div>
+        </section>
+      </div>
+    </main>
     <script type="module" src="/src/main.ts"></script>
-
-    
-
   </body>
 </html>

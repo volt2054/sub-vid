@@ -125,7 +125,13 @@ h2 {
   gap: .625rem;
 }
 
-#copy-button {
+.transcript-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.transcript-actions button {
   padding: .5rem .75rem;
   border: 1px solid var(--border);
   border-radius: .5rem;
@@ -137,18 +143,19 @@ h2 {
   cursor: pointer;
 }
 
-#copy-button:enabled:hover {
+.transcript-actions button:enabled:hover,
+.transcript-actions button[aria-pressed="true"] {
   background: #f0ecff;
 }
 
-#copy-button:disabled {
+.transcript-actions button:disabled {
   background: #f5f3f8;
   color: var(--muted);
   cursor: default;
 }
 
 #audio-file:focus-visible,
-#copy-button:focus-visible {
+.transcript-actions button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }

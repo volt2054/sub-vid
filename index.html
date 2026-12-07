@@ -26,7 +26,10 @@
         <section class="panel" aria-labelledby="transcript-title">
           <div class="transcript-header">
             <h2 id="transcript-title">Transcript</h2>
-            <button id="copy-button" type="button" disabled>Copy transcript</button>
+            <div class="transcript-actions">
+              <button id="timestamps-button" type="button" aria-pressed="false" aria-controls="transcript-result" disabled>Show timestamps</button>
+              <button id="copy-button" type="button" disabled>Copy transcript</button>
+            </div>
           </div>
           <div class="transcript">
             <p id="transcript-result"></p>

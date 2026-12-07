@@ -8,6 +8,7 @@ const transcriptResult = document.querySelector<HTMLParagraphElement>("#transcri
 const copyButton = document.querySelector<HTMLButtonElement>("#copy-button");
 const timestampsButton = document.querySelector<HTMLButtonElement>("#timestamps-button");
 const modelSelect = document.querySelector<HTMLSelectElement>("#whisper-model");
+const downloadSrt = document.querySelector<HTMLAnchorElement>("#download-srt");
 
 function formatTimestamp(seconds: number) {
   const tenths = Math.round(seconds * 10);
@@ -16,7 +17,15 @@ function formatTimestamp(seconds: number) {
   return `${String(minutes).padStart(2, "0")}:${remainder.padStart(4, "0")}`;
 }
 
-if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect) {
+function formatSrtTime(milliseconds: number) {
+  const hours = Math.floor(milliseconds / 3_600_000);
+  const minutes = Math.floor(milliseconds / 60_000) % 60;
+  const seconds = Math.floor(milliseconds / 1_000) % 60;
+  const time = [hours, minutes, seconds].map(value => String(value).padStart(2, "0")).join(":");
+  return `${time},${String(milliseconds % 1_000).padStart(3, "0")}`;
+}
+
+if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && downloadSrt) {
   let worker: Worker | undefined;
   let plainText = "";
   let timestampText = "";
@@ -59,6 +68,12 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     if(!file) return;
     const model = modelSelect.value === "base" ? "base" : "tiny";
 
+    if(downloadSrt.hasAttribute("href")) {
+      URL.revokeObjectURL(downloadSrt.href);
+      downloadSrt.removeAttribute("href");
+    }
+    downloadSrt.hidden = true;
+
     audioStatus.textContent = `Reading audio from ${file.name}`;
     transcriptResult.textContent = "";
     timestampsButton.disabled = true;
@@ -90,6 +105,27 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
         const range = end == null ? formatTimestamp(start) : `${formatTimestamp(start)}–${formatTimestamp(end)}`;
         return `[${range}] ${text.trim()}`;
       }).join("\n");
+
+      const chunks = result.chunks ?? [];
+      const durationMs = Math.round(audio.duration * 1_000);
+      const cues = chunks.flatMap(({timestamp: [start, end], text}, index) => {
+        text = text.trim().replace(/\s+/g, " ");
+        if(start == null || !Number.isFinite(start) || !text) return [];
+        const startMs = Math.max(0, Math.round(start * 1_000));
+        const endTime = end ?? chunks[index + 1]?.timestamp[0] ?? audio.duration;
+        const endMs = Math.min(durationMs, Math.round(endTime * 1_000));
+        if(!Number.isFinite(endMs) || endMs <= startMs) return [];
+        return [{startMs, endMs, text}];
+      }).sort((a, b) => a.startMs - b.startMs);
+
+      if(cues.length) {
+        const srt = cues.map(({startMs, endMs, text}, index) =>
+          `${index + 1}\n${formatSrtTime(startMs)} --> ${formatSrtTime(endMs)}\n${text}`
+        ).join("\n\n");
+        downloadSrt.href = URL.createObjectURL(new Blob([srt, "\n"], {type: "application/x-subrip;charset=utf-8"}));
+        downloadSrt.download = `${file.name.replace(/\.[^.]+$/, "") || "subtitles"}.srt`;
+        downloadSrt.hidden = false;
+      }
 
       transcriptResult.textContent = plainText;
       timestampsButton.disabled = !plainText || !timestampText;

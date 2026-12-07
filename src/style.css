@@ -165,7 +165,8 @@ h2 {
   gap: .5rem;
 }
 
-.transcript-actions button {
+.transcript-actions button,
+#download-srt {
   padding: .5rem .75rem;
   border: 1px solid var(--border);
   border-radius: .5rem;
@@ -177,6 +178,11 @@ h2 {
   cursor: pointer;
 }
 
+#download-srt {
+  text-decoration: none;
+}
+
+#download-srt:hover,
 .transcript-actions button:enabled:hover,
 .transcript-actions button[aria-pressed="true"] {
   background: #f0ecff;
@@ -191,6 +197,7 @@ h2 {
 #audio-file:focus-visible,
 .settings summary:focus-visible,
 .settings select:focus-visible,
+#download-srt:focus-visible,
 .transcript-actions button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;

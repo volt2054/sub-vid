@@ -1,0 +1,60 @@
+export type Cue = {startMs: number; endMs: number; text: string; speaker?: string};
+export type SubtitleFormat = "srt" | "vtt" | "txt";
+
+export function formatCueTime(milliseconds: number, separator = ",") {
+  const hours = Math.floor(milliseconds / 3_600_000);
+  const minutes = Math.floor(milliseconds / 60_000) % 60;
+  const seconds = Math.floor(milliseconds / 1_000) % 60;
+  const time = [hours, minutes, seconds].map(value => String(value).padStart(2, "0")).join(":");
+  return `${time}${separator}${String(milliseconds % 1_000).padStart(3, "0")}`;
+}
+
+export function parseCueTime(value: string) {
+  const match = /^(?:(\d+):)?([0-5]\d):([0-5]\d)[,.](\d{3})$/.exec(value.trim());
+  if(!match) return NaN;
+  const [, hours = "0", minutes, seconds, milliseconds] = match;
+  return (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000 + Number(milliseconds);
+}
+
+export function validCue(cue: Cue) {
+  return Number.isSafeInteger(cue.startMs) && cue.startMs >= 0 &&
+    Number.isSafeInteger(cue.endMs) && cue.endMs > cue.startMs && Boolean(cue.text.trim());
+}
+
+export function readSubtitles(contents: string) {
+  const source = contents.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+  const isVtt = /^WEBVTT(\s|$)/.test(source);
+  const cues = source.split(/\n[ \t]*\n/).flatMap(block => {
+    const lines = block.split("\n");
+    if(/^(WEBVTT|NOTE|REGION|STYLE)(\s|$)/.test(lines[0])) return [];
+    const timingIndex = lines[0].includes("-->") ? 0 : 1;
+    const timing = /^(\S+)\s+-->\s+(\S+)/.exec(lines[timingIndex]?.trim() ?? "");
+    if(!timing) throw new Error("A subtitle is missing its start or end time.");
+    const text = lines.slice(timingIndex + 1).join("\n");
+    const cue = {
+      startMs: parseCueTime(timing[1]),
+      endMs: parseCueTime(timing[2]),
+      text: isVtt ? text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&") : text,
+    };
+    if(!validCue(cue)) throw new Error("A subtitle has invalid timing or empty text.");
+    return [cue];
+  });
+  if(!cues.length) throw new Error("No timed subtitles found.");
+  return cues;
+}
+
+export function writeSubtitles(cues: Cue[], format: SubtitleFormat) {
+  const blocks = cues.map(({startMs, endMs, text, speaker}, index) => {
+    const caption = speaker ? `${speaker}: ${text}` : text;
+    if(format === "txt") return caption;
+    const separator = format === "vtt" ? "." : ",";
+    const timing = `${formatCueTime(startMs, separator)} --> ${formatCueTime(endMs, separator)}`;
+    const line = caption.trim().replace(/\s+/g, " ");
+    if(format === "vtt") {
+      return `${timing}\n${line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}`;
+    }
+    return `${index + 1}\n${timing}\n${line}`;
+  });
+  const header = format === "vtt" ? "WEBVTT\n\n" : "";
+  return header + blocks.join(format === "txt" ? "\n" : "\n\n") + "\n";
+}

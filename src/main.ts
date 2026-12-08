@@ -1,4 +1,7 @@
 import './style.css'
+import { setupEditor } from "./editor";
+import { writeSubtitles } from "./subtitles";
+import type { Cue, SubtitleFormat } from "./subtitles";
 import type { TranscriptionMessage, WorkerRequest } from "./transcription.worker";
 
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
@@ -13,8 +16,7 @@ const translationPanel = document.querySelector<HTMLElement>("#translation");
 const translationStatus = document.querySelector<HTMLParagraphElement>("#translation-status");
 const translationResult = document.querySelector<HTMLParagraphElement>("#translation-result");
 const downloadTranslation = document.querySelector<HTMLAnchorElement>("#download-translation");
-
-type Cue = {startMs: number; endMs: number; text: string};
+const exportFormat = document.querySelector<HTMLSelectElement>("#export-format");
 
 function formatTimestamp(seconds: number) {
   const tenths = Math.round(seconds * 10);
@@ -23,30 +25,63 @@ function formatTimestamp(seconds: number) {
   return `${String(minutes).padStart(2, "0")}:${remainder.padStart(4, "0")}`;
 }
 
-function formatSrtTime(milliseconds: number) {
-  const hours = Math.floor(milliseconds / 3_600_000);
-  const minutes = Math.floor(milliseconds / 60_000) % 60;
-  const seconds = Math.floor(milliseconds / 1_000) % 60;
-  const time = [hours, minutes, seconds].map(value => String(value).padStart(2, "0")).join(":");
-  return `${time},${String(milliseconds % 1_000).padStart(3, "0")}`;
+function clearDownload(link: HTMLAnchorElement) {
+  if(link.hasAttribute("href")) URL.revokeObjectURL(link.href);
+  link.removeAttribute("href");
+  link.hidden = true;
 }
 
-function setSrtDownload(link: HTMLAnchorElement, cues: Cue[], filename: string) {
-  const srt = cues.map(({startMs, endMs, text}, index) =>
-    `${index + 1}\n${formatSrtTime(startMs)} --> ${formatSrtTime(endMs)}\n${text.replace(/\s+/g, " ")}`
-  ).join("\n\n");
-  link.href = URL.createObjectURL(new Blob([srt, "\n"], {type: "application/x-subrip;charset=utf-8"}));
-  link.download = filename;
+function setDownload(link: HTMLAnchorElement, cues: Cue[], filename: string, format: SubtitleFormat = "srt") {
+  clearDownload(link);
+  const mime = {srt: "application/x-subrip", vtt: "text/vtt", txt: "text/plain"};
+  link.href = URL.createObjectURL(new Blob([writeSubtitles(cues, format)], {type: `${mime[format]};charset=utf-8`}));
+  link.download = `${filename}.${format}`;
   link.hidden = false;
 }
 
 if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && downloadSrt &&
-   translateButton && translationPanel && translationStatus && translationResult && downloadTranslation) {
+   translateButton && translationPanel && translationStatus && translationResult && downloadTranslation && exportFormat) {
   let worker: Worker | undefined;
   let plainText = "";
   let timestampText = "";
   let cues: Cue[] = [];
   let filename = "";
+
+  const clearTranslation = () => {
+    clearDownload(downloadTranslation);
+    translationPanel.hidden = true;
+    translationStatus.textContent = "";
+    translationResult.textContent = "";
+    translateButton.disabled = false;
+  };
+
+  const updateExport = () => {
+    const format = exportFormat.value as SubtitleFormat;
+    downloadSrt.textContent = `Download ${format.toUpperCase()}`;
+    setDownload(downloadSrt, cues, filename, format);
+  };
+
+  const editor = setupEditor((editedCues, name, valid) => {
+    clearDownload(downloadSrt);
+    clearTranslation();
+    exportFormat.hidden = !valid || !editedCues.length;
+    translateButton.hidden = exportFormat.hidden;
+    if(!valid) return;
+
+    cues = editedCues;
+    filename = name;
+    plainText = cues.map(cue => cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text).join("\n");
+    timestampText = cues.map(cue =>
+      `[${formatTimestamp(cue.startMs / 1000)}–${formatTimestamp(cue.endMs / 1000)}] ${cue.speaker ? `${cue.speaker}: ` : ""}${cue.text}`
+    ).join("\n");
+    const showTimestamps = timestampsButton.getAttribute("aria-pressed") === "true";
+    transcriptResult.textContent = showTimestamps ? timestampText : plainText;
+    copyButton.disabled = !plainText;
+    timestampsButton.disabled = !plainText;
+    if(cues.length) updateExport();
+  });
+
+  exportFormat.addEventListener("change", updateExport);
 
   const runWorker = (request: WorkerRequest, status: HTMLParagraphElement, transfer: Transferable[] = []) => {
     worker ??= new Worker(
@@ -86,20 +121,16 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     if(!file) return;
     const model = modelSelect.value === "base" ? "base" : "tiny";
 
-    for(const link of [downloadSrt, downloadTranslation]) {
-      if(link.hasAttribute("href")) {
-        URL.revokeObjectURL(link.href);
-        link.removeAttribute("href");
-      }
-      link.hidden = true;
-    }
+    clearDownload(downloadSrt);
+    clearTranslation();
+    editor.clear();
+    editor.setBusy(true);
     cues = [];
     filename = file.name.replace(/\.[^.]+$/, "") || "subtitles";
     translateButton.hidden = true;
     translateButton.disabled = true;
-    translationPanel.hidden = true;
-    translationStatus.textContent = "";
-    translationResult.textContent = "";
+    exportFormat.hidden = true;
+    exportFormat.value = "srt";
 
     audioStatus.textContent = `Reading audio from ${file.name}`;
     transcriptResult.textContent = "";
@@ -147,7 +178,11 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
         return [{startMs, endMs, text}];
       }).sort((a, b) => a.startMs - b.startMs);
 
-      if(cues.length) setSrtDownload(downloadSrt, cues, `${filename}.srt`);
+      if(cues.length) {
+        editor.createDraft(cues, filename, file);
+        exportFormat.hidden = false;
+        updateExport();
+      }
       translateButton.hidden = !cues.length;
       translateButton.disabled = !cues.length;
 
@@ -162,6 +197,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     } finally {
       audioInput.disabled = false;
       modelSelect.disabled = false;
+      editor.setBusy(false);
     }
   });
 
@@ -169,6 +205,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     translateButton.disabled = true;
     audioInput.disabled = true;
     modelSelect.disabled = true;
+    editor.setBusy(true);
     translationPanel.hidden = false;
     translationStatus.textContent = "Preparing translation...";
 
@@ -179,7 +216,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       }
       const translated = cues.map((cue, index) => ({...cue, text: message.segments[index]}));
       translationResult.textContent = message.segments.join("\n");
-      setSrtDownload(downloadTranslation, translated, `${filename}.zh.srt`);
+      setDownload(downloadTranslation, translated, `${filename}.zh`);
       translationStatus.textContent = "Translation complete";
     } catch (error) {
       translationStatus.textContent = "Couldn't translate the subtitles. Try again.";
@@ -188,6 +225,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     } finally {
       audioInput.disabled = false;
       modelSelect.disabled = false;
+      editor.setBusy(false);
     }
   });
 

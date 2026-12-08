@@ -77,7 +77,7 @@ h2 {
   font-weight: 600;
 }
 
-#audio-file {
+.upload input[type="file"] {
   display: block;
   width: 100%;
   padding: .375rem;
@@ -134,7 +134,10 @@ h2 {
   margin-top: .75rem;
 }
 
-.settings select {
+.upload select,
+#export-format,
+#editor input,
+#editor textarea {
   width: 100%;
   padding: .5rem;
   border: 1px solid var(--border);
@@ -166,7 +169,8 @@ h2 {
 }
 
 .transcript-actions button,
-.transcript-actions a {
+.transcript-actions a,
+#editor button {
   padding: .5rem .75rem;
   border: 1px solid var(--border);
   border-radius: .5rem;
@@ -176,6 +180,10 @@ h2 {
   font-size: .875rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+#export-format {
+  width: auto;
 }
 
 .transcript-actions a {
@@ -231,6 +239,64 @@ h2 {
 #translation-status {
   color: var(--muted);
   font-size: .875rem;
+}
+
+#editor {
+  margin-top: 1rem;
+}
+
+#editor summary {
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#editor label {
+  display: block;
+  margin-top: .75rem;
+  font-size: .875rem;
+}
+
+#editor > button,
+#cue-player {
+  margin-top: .5rem;
+}
+
+#cue-player {
+  width: 100%;
+}
+
+#cue-list {
+  padding-left: 1.5rem;
+}
+
+.cue {
+  padding: .5rem .75rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .625rem;
+  margin: .5rem 0;
+  border-inline-start: .25rem solid var(--speaker-color, var(--border));
+}
+
+.cue label {
+  min-width: 0;
+}
+
+.cue-times {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+}
+
+.cue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: .5rem;
+}
+
+#editor [aria-invalid="true"] {
+  border-color: #ab2845;
 }
 
 .empty-transcript {

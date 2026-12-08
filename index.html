@@ -21,6 +21,12 @@
           <label for="audio-file">Choose an audio or video file</label>
           <input id="audio-file" type="file" accept="audio/*,video/*,.m4a,.mp4,.mov,.webm" />
           <p id="audio-status" role="status">No file selected</p>
+          <label for="subtitle-file">Open an SRT or VTT file</label>
+          <input id="subtitle-file" type="file" accept=".srt,.vtt" />
+          <label for="saved-drafts">Saved drafts on this device</label>
+          <select id="saved-drafts">
+            <option value="">Choose a draft</option>
+          </select>
           <details class="settings">
             <summary>Settings</summary>
             <label for="whisper-model">Whisper model</label>
@@ -38,6 +44,11 @@
             <div class="transcript-actions">
               <button id="timestamps-button" type="button" aria-pressed="false" aria-controls="transcript-result" disabled>Show timestamps</button>
               <button id="copy-button" type="button" disabled>Copy transcript</button>
+              <select id="export-format" aria-label="Export format" hidden>
+                <option value="srt">SRT</option>
+                <option value="vtt">VTT</option>
+                <option value="txt">Text</option>
+              </select>
               <a id="download-srt" download hidden>Download SRT</a>
               <button id="translate-button" type="button" hidden disabled>Translate to Chinese</button>
             </div>
@@ -46,6 +57,18 @@
             <p id="transcript-result"></p>
             <p class="empty-transcript">Your transcript will appear here.</p>
           </div>
+          <details id="editor" hidden>
+            <summary>Edit subtitles</summary>
+            <label for="draft-name">Draft name</label>
+            <input id="draft-name" type="text" maxlength="160" />
+            <button id="delete-draft" type="button">Delete draft</button>
+            <label for="playback-file">Audio for playback</label>
+            <input id="playback-file" type="file" accept="audio/*,video/*" />
+            <audio id="cue-player" controls hidden></audio>
+            <p id="editor-status" role="status"></p>
+            <ol id="cue-list"></ol>
+            <button id="add-cue" type="button">Add subtitle</button>
+          </details>
           <section id="translation" aria-labelledby="translation-title" hidden>
             <div class="transcript-header">
               <h2 id="translation-title">Chinese translation</h2>
@@ -59,6 +82,20 @@
         </section>
       </div>
     </main>
+    <template id="cue-template">
+      <li class="cue">
+        <div class="cue-times">
+          <label>Start <input class="cue-start" type="text" placeholder="00:00:00,000" /></label>
+          <label>End <input class="cue-end" type="text" placeholder="00:00:02,500" /></label>
+          <label>Speaker <input class="cue-speaker" type="text" maxlength="60" /></label>
+        </div>
+        <label>Subtitle text <textarea class="cue-text" rows="2"></textarea></label>
+        <div class="cue-actions">
+          <button class="cue-play" type="button">Play from here</button>
+          <button class="cue-remove" type="button">Remove subtitle</button>
+        </div>
+      </li>
+    </template>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

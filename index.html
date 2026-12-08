@@ -19,8 +19,12 @@
         <section class="panel upload" aria-labelledby="upload-title">
           <h2 id="upload-title">Source file</h2>
           <label for="audio-file">Choose an audio or video file</label>
-          <input id="audio-file" type="file" accept="audio/*,video/*,.m4a,.mp4,.mov,.webm" />
+          <input id="audio-file" type="file" accept="audio/*,video/*,.m4a,.mp4,.mov,.webm" multiple />
           <p id="audio-status" role="status">No file selected</p>
+          <progress id="work-progress" max="100" aria-label="Processing progress" hidden></progress>
+          <button id="cancel-work" type="button" hidden>Cancel</button>
+          <p id="batch-status" role="status" hidden></p>
+          <div class="transcript-actions"><a id="download-batch" download="subtitles.zip" hidden>Download SRT batch</a></div>
           <label for="subtitle-file">Open an SRT or VTT file</label>
           <input id="subtitle-file" type="file" accept=".srt,.vtt" />
           <label for="saved-drafts">Saved drafts on this device</label>

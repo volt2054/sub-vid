@@ -1,4 +1,5 @@
 import './style.css'
+import { strToU8, zipSync } from "fflate";
 import { setupEditor } from "./editor";
 import { writeSubtitles } from "./subtitles";
 import type { Cue, SubtitleFormat } from "./subtitles";
@@ -17,6 +18,10 @@ const translationStatus = document.querySelector<HTMLParagraphElement>("#transla
 const translationResult = document.querySelector<HTMLParagraphElement>("#translation-result");
 const downloadTranslation = document.querySelector<HTMLAnchorElement>("#download-translation");
 const exportFormat = document.querySelector<HTMLSelectElement>("#export-format");
+const workProgress = document.querySelector<HTMLProgressElement>("#work-progress");
+const cancelWork = document.querySelector<HTMLButtonElement>("#cancel-work");
+const batchStatus = document.querySelector<HTMLParagraphElement>("#batch-status");
+const downloadBatch = document.querySelector<HTMLAnchorElement>("#download-batch");
 
 function formatTimestamp(seconds: number) {
   const tenths = Math.round(seconds * 10);
@@ -40,8 +45,10 @@ function setDownload(link: HTMLAnchorElement, cues: Cue[], filename: string, for
 }
 
 if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && downloadSrt &&
-   translateButton && translationPanel && translationStatus && translationResult && downloadTranslation && exportFormat) {
+   translateButton && translationPanel && translationStatus && translationResult && downloadTranslation && exportFormat &&
+   workProgress && cancelWork && batchStatus && downloadBatch) {
   let worker: Worker | undefined;
+  let activeJob: AbortController | undefined;
   let plainText = "";
   let timestampText = "";
   let cues: Cue[] = [];
@@ -83,18 +90,48 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
 
   exportFormat.addEventListener("change", updateExport);
 
-  const runWorker = (request: WorkerRequest, status: HTMLParagraphElement, transfer: Transferable[] = []) => {
+  const updateProgress = (value?: number) => {
+    if(value == null || !Number.isFinite(value)) workProgress.removeAttribute("value");
+    else workProgress.value = value;
+  };
+
+  const setBusy = (busy: boolean) => {
+    audioInput.disabled = busy;
+    modelSelect.disabled = busy;
+    editor.setBusy(busy);
+    workProgress.hidden = !busy;
+    cancelWork.hidden = !busy;
+    cancelWork.disabled = false;
+    updateProgress();
+  };
+
+  cancelWork.addEventListener("click", () => {
+    cancelWork.disabled = true;
+    activeJob?.abort();
+  });
+
+  const runWorker = (request: WorkerRequest, status: HTMLParagraphElement, signal: AbortSignal, transfer: Transferable[] = []) => {
+    signal.throwIfAborted();
     worker ??= new Worker(
       new URL("./transcription.worker.ts", import.meta.url),
       {type : "module"}
     );
     const transcriptionWorker = worker;
+    let abort: () => void;
 
     return new Promise<Extract<TranscriptionMessage, {type: "result" | "translation"}>>((resolve, reject) => {
+      abort = () => {
+        transcriptionWorker.terminate();
+        worker = undefined;
+        reject(signal.reason);
+      };
+      signal.addEventListener("abort", abort, {once: true});
+
       transcriptionWorker.onmessage = (event: MessageEvent<TranscriptionMessage>) => {
         const message = event.data;
         if(message.type === "status") {
           status.textContent = message.text;
+          updateProgress(message.progress);
         } else if(message.type === "error") {
           reject(new Error(message.text));
         } else if(message.type === "result" || message.type === "translation") {
@@ -109,22 +146,17 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       };
 
       transcriptionWorker.postMessage(request, transfer);
-    });
+    }).finally(() => signal.removeEventListener("abort", abort));
   };
 
   modelSelect.addEventListener("change", () => {
     audioInput.value = "";
   });
 
-  audioInput.addEventListener("change", async () => {
-    let file = audioInput.files?.[0];
-    if(!file) return;
-    const model = modelSelect.value === "base" ? "base" : "tiny";
-
+  const processFile = async (file: File, model: "base" | "tiny", signal: AbortSignal) => {
     clearDownload(downloadSrt);
     clearTranslation();
     editor.clear();
-    editor.setBusy(true);
     cues = [];
     filename = file.name.replace(/\.[^.]+$/, "") || "subtitles";
     translateButton.hidden = true;
@@ -137,14 +169,15 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     timestampsButton.disabled = true;
     timestampsButton.setAttribute("aria-pressed", "false");
     copyButton.disabled = true;
-    audioInput.disabled = true;
-    modelSelect.disabled = true;
+    updateProgress();
     let errorMessage = "Couldn't read the audio in this file. Check that it has a supported audio track.";
 
     try {
       const bytes = await file.arrayBuffer();
+      signal.throwIfAborted();
       let audioContext = new AudioContext();
       let audio = await audioContext.decodeAudioData(bytes).finally(() => audioContext.close());
+      signal.throwIfAborted();
       let offlineContext = new OfflineAudioContext(1, Math.ceil(audio.duration * 16_000), 16_000);
 
       let source = offlineContext.createBufferSource();
@@ -156,7 +189,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       let samples = rendered.getChannelData(0);
 
       errorMessage = "Couldn't transcribe this file. Try again.";
-      const message = await runWorker({type: "transcribe", samples, model}, audioStatus, [samples.buffer]);
+      const message = await runWorker({type: "transcribe", samples, model}, audioStatus, signal, [samples.buffer]);
       if(message.type !== "result") throw new Error("Expected a transcript");
       const result = message.result;
       plainText = result.text.trim();
@@ -190,27 +223,64 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       timestampsButton.disabled = !plainText || !timestampText;
       copyButton.disabled = !plainText;
       audioStatus.textContent = plainText ? "Transcription complete" : "No speech detected";
+      return cues;
     } catch (error) {
-      audioStatus.textContent = errorMessage;
-      audioInput.value = "";
+      audioStatus.textContent = signal.aborted ? "Transcription cancelled" : errorMessage;
+      if(!signal.aborted) console.error(error);
+      return [];
+    }
+  };
+
+  audioInput.addEventListener("change", async () => {
+    const files = Array.from(audioInput.files ?? []);
+    if(!files.length || activeJob) return;
+    audioInput.value = "";
+    const model = modelSelect.value === "base" ? "base" : "tiny";
+    const job = new AbortController();
+    const entries: Record<string, Uint8Array> = Object.create(null);
+    activeJob = job;
+    clearDownload(downloadBatch);
+    batchStatus.hidden = files.length === 1;
+    setBusy(true);
+
+    try {
+      for(const [index, file] of files.entries()) {
+        if(job.signal.aborted) break;
+        batchStatus.textContent = `File ${index + 1} of ${files.length}: ${file.name}`;
+        const completed = await processFile(file, model, job.signal);
+        if(files.length < 2 || !completed.length) continue;
+        const base = filename.replace(/[\\/]/g, "_");
+        let name = `${base}.srt`;
+        for(let number = 2; entries[name]; number++) name = `${base}-${number}.srt`;
+        entries[name] = strToU8(writeSubtitles(completed, "srt"));
+      }
+
+      const count = Object.keys(entries).length;
+      if(count) {
+        const archive = Uint8Array.from(zipSync(entries));
+        downloadBatch.href = URL.createObjectURL(new Blob([archive], {type: "application/zip"}));
+        downloadBatch.hidden = false;
+      }
+      batchStatus.textContent = `${job.signal.aborted ? "Batch cancelled. " : ""}${count} of ${files.length} files produced subtitles.`;
+    } catch (error) {
+      batchStatus.textContent = "Couldn't create a ZIP. Completed drafts are available individually.";
       console.error(error);
     } finally {
-      audioInput.disabled = false;
-      modelSelect.disabled = false;
-      editor.setBusy(false);
+      activeJob = undefined;
+      setBusy(false);
     }
   });
 
   translateButton.addEventListener("click", async () => {
     translateButton.disabled = true;
-    audioInput.disabled = true;
-    modelSelect.disabled = true;
-    editor.setBusy(true);
+    const job = new AbortController();
+    activeJob = job;
+    setBusy(true);
     translationPanel.hidden = false;
     translationStatus.textContent = "Preparing translation...";
 
     try {
-      const message = await runWorker({type: "translate", segments: cues.map(cue => cue.text)}, translationStatus);
+      const message = await runWorker({type: "translate", segments: cues.map(cue => cue.text)}, translationStatus, job.signal);
       if(message.type !== "translation" || message.segments.length !== cues.length) {
         throw new Error("Expected one translation per subtitle");
       }
@@ -219,13 +289,12 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       setDownload(downloadTranslation, translated, `${filename}.zh`);
       translationStatus.textContent = "Translation complete";
     } catch (error) {
-      translationStatus.textContent = "Couldn't translate the subtitles. Try again.";
+      translationStatus.textContent = job.signal.aborted ? "Translation cancelled" : "Couldn't translate the subtitles. Try again.";
       translateButton.disabled = false;
-      console.error(error);
+      if(!job.signal.aborted) console.error(error);
     } finally {
-      audioInput.disabled = false;
-      modelSelect.disabled = false;
-      editor.setBusy(false);
+      activeJob = undefined;
+      setBusy(false);
     }
   });
 

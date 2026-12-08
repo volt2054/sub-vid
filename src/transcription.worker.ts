@@ -11,7 +11,8 @@ export type WorkerRequest =
     | {type: "translate"; segments: string[]};
 
 export type TranscriptionMessage =
-    | {type: "status" | "error"; text: string}
+    | {type: "status"; text: string; progress?: number}
+    | {type: "error"; text: string}
     | {type: "result"; result: AutomaticSpeechRecognitionOutput}
     | {type: "translation"; segments: string[]};
 
@@ -23,7 +24,7 @@ function loadTranscribe(model: TranscriptionRequest["model"], name: string) {
     return pipeline("automatic-speech-recognition", `Xenova/whisper-${model}.en`, {
         progress_callback: (info) => {
             if(info.status === "progress_total") {
-                sendMessage({type: "status", text: `Downloading Whisper ${name}... ${info.progress.toFixed(1)}%`});
+                sendMessage({type: "status", text: `Downloading Whisper ${name}... ${info.progress.toFixed(1)}%`, progress: info.progress});
             }
         }
     });
@@ -36,7 +37,7 @@ function loadTranslator() {
     return pipeline("translation", "Xenova/opus-mt-en-zh", {
         progress_callback: (info) => {
             if(info.status === "progress_total") {
-                sendMessage({type: "status", text: `Downloading translation model... ${info.progress.toFixed(1)}%`});
+                sendMessage({type: "status", text: `Downloading translation model... ${info.progress.toFixed(1)}%`, progress: info.progress});
             }
         }
     });
@@ -60,7 +61,11 @@ self.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
             const segments = event.data.segments;
             const translated: string[] = [];
             for(const segment of segments) {
-                sendMessage({type: "status", text: `Translating subtitle ${translated.length + 1} of ${segments.length}...`});
+                sendMessage({
+                    type: "status",
+                    text: `Translating subtitle ${translated.length + 1} of ${segments.length}...`,
+                    progress: 100 * translated.length / segments.length,
+                });
                 const [result] = await translator(segment);
                 const text = result?.translation_text.trim();
                 if(!text) throw new Error("The translation model returned an empty subtitle");

@@ -39,12 +39,23 @@
               <button id="timestamps-button" type="button" aria-pressed="false" aria-controls="transcript-result" disabled>Show timestamps</button>
               <button id="copy-button" type="button" disabled>Copy transcript</button>
               <a id="download-srt" download hidden>Download SRT</a>
+              <button id="translate-button" type="button" hidden disabled>Translate to Chinese</button>
             </div>
           </div>
           <div class="transcript">
             <p id="transcript-result"></p>
             <p class="empty-transcript">Your transcript will appear here.</p>
           </div>
+          <section id="translation" aria-labelledby="translation-title" hidden>
+            <div class="transcript-header">
+              <h2 id="translation-title">Chinese translation</h2>
+              <div class="transcript-actions">
+                <a id="download-translation" download hidden>Download Chinese SRT</a>
+              </div>
+            </div>
+            <p id="translation-status" role="status"></p>
+            <p id="translation-result" lang="zh-Hans"></p>
+          </section>
         </section>
       </div>
     </main>

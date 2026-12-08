@@ -166,7 +166,7 @@ h2 {
 }
 
 .transcript-actions button,
-#download-srt {
+.transcript-actions a {
   padding: .5rem .75rem;
   border: 1px solid var(--border);
   border-radius: .5rem;
@@ -178,11 +178,11 @@ h2 {
   cursor: pointer;
 }
 
-#download-srt {
+.transcript-actions a {
   text-decoration: none;
 }
 
-#download-srt:hover,
+.transcript-actions a:hover,
 .transcript-actions button:enabled:hover,
 .transcript-actions button[aria-pressed="true"] {
   background: #f0ecff;
@@ -197,7 +197,7 @@ h2 {
 #audio-file:focus-visible,
 .settings summary:focus-visible,
 .settings select:focus-visible,
-#download-srt:focus-visible,
+.transcript-actions a:focus-visible,
 .transcript-actions button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -216,9 +216,21 @@ h2 {
   margin: 0;
 }
 
-#transcript-result {
+#transcript-result,
+#translation-result {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+#translation {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+#translation-status {
+  color: var(--muted);
+  font-size: .875rem;
 }
 
 .empty-transcript {

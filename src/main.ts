@@ -1,6 +1,5 @@
 import './style.css'
-import type { AutomaticSpeechRecognitionOutput } from "@huggingface/transformers";
-import type { TranscriptionMessage, TranscriptionRequest } from "./transcription.worker";
+import type { TranscriptionMessage, WorkerRequest } from "./transcription.worker";
 
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
 const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status");
@@ -9,6 +8,13 @@ const copyButton = document.querySelector<HTMLButtonElement>("#copy-button");
 const timestampsButton = document.querySelector<HTMLButtonElement>("#timestamps-button");
 const modelSelect = document.querySelector<HTMLSelectElement>("#whisper-model");
 const downloadSrt = document.querySelector<HTMLAnchorElement>("#download-srt");
+const translateButton = document.querySelector<HTMLButtonElement>("#translate-button");
+const translationPanel = document.querySelector<HTMLElement>("#translation");
+const translationStatus = document.querySelector<HTMLParagraphElement>("#translation-status");
+const translationResult = document.querySelector<HTMLParagraphElement>("#translation-result");
+const downloadTranslation = document.querySelector<HTMLAnchorElement>("#download-translation");
+
+type Cue = {startMs: number; endMs: number; text: string};
 
 function formatTimestamp(seconds: number) {
   const tenths = Math.round(seconds * 10);
@@ -25,27 +31,39 @@ function formatSrtTime(milliseconds: number) {
   return `${time},${String(milliseconds % 1_000).padStart(3, "0")}`;
 }
 
-if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && downloadSrt) {
+function setSrtDownload(link: HTMLAnchorElement, cues: Cue[], filename: string) {
+  const srt = cues.map(({startMs, endMs, text}, index) =>
+    `${index + 1}\n${formatSrtTime(startMs)} --> ${formatSrtTime(endMs)}\n${text.replace(/\s+/g, " ")}`
+  ).join("\n\n");
+  link.href = URL.createObjectURL(new Blob([srt, "\n"], {type: "application/x-subrip;charset=utf-8"}));
+  link.download = filename;
+  link.hidden = false;
+}
+
+if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && downloadSrt &&
+   translateButton && translationPanel && translationStatus && translationResult && downloadTranslation) {
   let worker: Worker | undefined;
   let plainText = "";
   let timestampText = "";
+  let cues: Cue[] = [];
+  let filename = "";
 
-  const transcribe = (request: TranscriptionRequest) => {
+  const runWorker = (request: WorkerRequest, status: HTMLParagraphElement, transfer: Transferable[] = []) => {
     worker ??= new Worker(
       new URL("./transcription.worker.ts", import.meta.url),
       {type : "module"}
     );
     const transcriptionWorker = worker;
 
-    return new Promise<AutomaticSpeechRecognitionOutput>((resolve, reject) => {
+    return new Promise<Extract<TranscriptionMessage, {type: "result" | "translation"}>>((resolve, reject) => {
       transcriptionWorker.onmessage = (event: MessageEvent<TranscriptionMessage>) => {
         const message = event.data;
         if(message.type === "status") {
-          audioStatus.textContent = message.text;
-        } else if(message.type === "result") {
-          resolve(message.result);
-        } else {
+          status.textContent = message.text;
+        } else if(message.type === "error") {
           reject(new Error(message.text));
+        } else if(message.type === "result" || message.type === "translation") {
+          resolve(message);
         }
       };
 
@@ -55,7 +73,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
         reject(new Error(event.message));
       };
 
-      transcriptionWorker.postMessage(request, [request.samples.buffer]);
+      transcriptionWorker.postMessage(request, transfer);
     });
   };
 
@@ -68,11 +86,20 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     if(!file) return;
     const model = modelSelect.value === "base" ? "base" : "tiny";
 
-    if(downloadSrt.hasAttribute("href")) {
-      URL.revokeObjectURL(downloadSrt.href);
-      downloadSrt.removeAttribute("href");
+    for(const link of [downloadSrt, downloadTranslation]) {
+      if(link.hasAttribute("href")) {
+        URL.revokeObjectURL(link.href);
+        link.removeAttribute("href");
+      }
+      link.hidden = true;
     }
-    downloadSrt.hidden = true;
+    cues = [];
+    filename = file.name.replace(/\.[^.]+$/, "") || "subtitles";
+    translateButton.hidden = true;
+    translateButton.disabled = true;
+    translationPanel.hidden = true;
+    translationStatus.textContent = "";
+    translationResult.textContent = "";
 
     audioStatus.textContent = `Reading audio from ${file.name}`;
     transcriptResult.textContent = "";
@@ -98,7 +125,9 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       let samples = rendered.getChannelData(0);
 
       errorMessage = "Couldn't transcribe this file. Try again.";
-      let result = await transcribe({samples, model});
+      const message = await runWorker({type: "transcribe", samples, model}, audioStatus, [samples.buffer]);
+      if(message.type !== "result") throw new Error("Expected a transcript");
+      const result = message.result;
       plainText = result.text.trim();
       timestampText = (result.chunks ?? []).map(({timestamp: [start, end], text}) => {
         if(start == null) return text.trim();
@@ -108,7 +137,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
 
       const chunks = result.chunks ?? [];
       const durationMs = Math.round(audio.duration * 1_000);
-      const cues = chunks.flatMap(({timestamp: [start, end], text}, index) => {
+      cues = chunks.flatMap(({timestamp: [start, end], text}, index) => {
         text = text.trim().replace(/\s+/g, " ");
         if(start == null || !Number.isFinite(start) || !text) return [];
         const startMs = Math.max(0, Math.round(start * 1_000));
@@ -118,14 +147,9 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
         return [{startMs, endMs, text}];
       }).sort((a, b) => a.startMs - b.startMs);
 
-      if(cues.length) {
-        const srt = cues.map(({startMs, endMs, text}, index) =>
-          `${index + 1}\n${formatSrtTime(startMs)} --> ${formatSrtTime(endMs)}\n${text}`
-        ).join("\n\n");
-        downloadSrt.href = URL.createObjectURL(new Blob([srt, "\n"], {type: "application/x-subrip;charset=utf-8"}));
-        downloadSrt.download = `${file.name.replace(/\.[^.]+$/, "") || "subtitles"}.srt`;
-        downloadSrt.hidden = false;
-      }
+      if(cues.length) setSrtDownload(downloadSrt, cues, `${filename}.srt`);
+      translateButton.hidden = !cues.length;
+      translateButton.disabled = !cues.length;
 
       transcriptResult.textContent = plainText;
       timestampsButton.disabled = !plainText || !timestampText;
@@ -134,6 +158,32 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     } catch (error) {
       audioStatus.textContent = errorMessage;
       audioInput.value = "";
+      console.error(error);
+    } finally {
+      audioInput.disabled = false;
+      modelSelect.disabled = false;
+    }
+  });
+
+  translateButton.addEventListener("click", async () => {
+    translateButton.disabled = true;
+    audioInput.disabled = true;
+    modelSelect.disabled = true;
+    translationPanel.hidden = false;
+    translationStatus.textContent = "Preparing translation...";
+
+    try {
+      const message = await runWorker({type: "translate", segments: cues.map(cue => cue.text)}, translationStatus);
+      if(message.type !== "translation" || message.segments.length !== cues.length) {
+        throw new Error("Expected one translation per subtitle");
+      }
+      const translated = cues.map((cue, index) => ({...cue, text: message.segments[index]}));
+      translationResult.textContent = message.segments.join("\n");
+      setSrtDownload(downloadTranslation, translated, `${filename}.zh.srt`);
+      translationStatus.textContent = "Translation complete";
+    } catch (error) {
+      translationStatus.textContent = "Couldn't translate the subtitles. Try again.";
+      translateButton.disabled = false;
       console.error(error);
     } finally {
       audioInput.disabled = false;

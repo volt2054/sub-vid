@@ -189,6 +189,7 @@ h2 {
 .transcript-actions button,
 .transcript-actions a,
 #cancel-work,
+#try-sample,
 #editor button {
   padding: .5rem .75rem;
   border: 1px solid var(--border);
@@ -199,6 +200,10 @@ h2 {
   font-size: .875rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+#try-sample {
+  margin-top: .5rem;
 }
 
 #export-format {

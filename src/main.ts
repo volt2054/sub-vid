@@ -25,6 +25,7 @@ const downloadBatch = document.querySelector<HTMLAnchorElement>("#download-batch
 const languageSelect = document.querySelector<HTMLSelectElement>("#speech-language");
 const translationTitle = document.querySelector<HTMLHeadingElement>("#translation-title");
 const speakersCheckbox = document.querySelector<HTMLInputElement>("#detect-speakers");
+const sampleButton = document.querySelector<HTMLButtonElement>("#try-sample");
 
 function formatTimestamp(seconds: number) {
   const tenths = Math.round(seconds * 10);
@@ -49,7 +50,7 @@ function setDownload(link: HTMLAnchorElement, cues: Cue[], filename: string, for
 
 if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && downloadSrt &&
    translateButton && translationPanel && translationStatus && translationResult && downloadTranslation && exportFormat &&
-   workProgress && cancelWork && batchStatus && downloadBatch && languageSelect && translationTitle && speakersCheckbox) {
+   workProgress && cancelWork && batchStatus && downloadBatch && languageSelect && translationTitle && speakersCheckbox && sampleButton) {
   let worker: Worker | undefined;
   let activeJob: AbortController | undefined;
   let plainText = "";
@@ -118,6 +119,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     modelSelect.disabled = busy;
     languageSelect.disabled = busy;
     speakersCheckbox.disabled = busy;
+    sampleButton.disabled = busy;
     editor.setBusy(busy);
     workProgress.hidden = !busy;
     cancelWork.hidden = !busy;
@@ -264,12 +266,9 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     }
   };
 
-  audioInput.addEventListener("change", async () => {
-    const files = Array.from(audioInput.files ?? []);
+  const processBatch = async (files: File[], language: SpeechLanguage) => {
     if(!files.length || activeJob) return;
-    audioInput.value = "";
     const model = modelSelect.value === "base" ? "base" : "tiny";
-    const language = selectedLanguage();
     const job = new AbortController();
     const entries: Record<string, Uint8Array> = Object.create(null);
     activeJob = job;
@@ -302,6 +301,27 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     } finally {
       activeJob = undefined;
       setBusy(false);
+    }
+  };
+
+  audioInput.addEventListener("change", () => {
+    const files = Array.from(audioInput.files ?? []);
+    audioInput.value = "";
+    void processBatch(files, selectedLanguage());
+  });
+
+  sampleButton.addEventListener("click", async () => {
+    sampleButton.disabled = true;
+    try {
+      const response = await fetch(`${import.meta.env.BASE_URL}demo.mp3`);
+      if(!response.ok) throw new Error("Sample unavailable");
+      const audio = await response.blob();
+      await processBatch([new File([audio], "subvid-demo.mp3", {type: "audio/mpeg"})], "en");
+    } catch (error) {
+      audioStatus.textContent = "Couldn't load the sample. Try again.";
+      console.error(error);
+    } finally {
+      sampleButton.disabled = Boolean(activeJob);
     }
   });
 

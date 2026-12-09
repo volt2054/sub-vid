@@ -1,9 +1,10 @@
-import type { Cue } from "./subtitles";
+import type { Cue, SpeechLanguage } from "./subtitles";
 
 export type Draft = {
   id: string;
   name: string;
   cues: Cue[];
+  language?: SpeechLanguage;
 };
 
 const storageKey = "subvid-drafts";

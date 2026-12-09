@@ -1,8 +1,8 @@
 import './style.css'
 import { strToU8, zipSync } from "fflate";
 import { setupEditor } from "./editor";
-import { writeSubtitles } from "./subtitles";
-import type { Cue, SubtitleFormat } from "./subtitles";
+import { speakerForCue, writeSubtitles } from "./subtitles";
+import type { Cue, SpeechLanguage, SubtitleFormat } from "./subtitles";
 import type { TranscriptionMessage, WorkerRequest } from "./transcription.worker";
 
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
@@ -22,6 +22,9 @@ const workProgress = document.querySelector<HTMLProgressElement>("#work-progress
 const cancelWork = document.querySelector<HTMLButtonElement>("#cancel-work");
 const batchStatus = document.querySelector<HTMLParagraphElement>("#batch-status");
 const downloadBatch = document.querySelector<HTMLAnchorElement>("#download-batch");
+const languageSelect = document.querySelector<HTMLSelectElement>("#speech-language");
+const translationTitle = document.querySelector<HTMLHeadingElement>("#translation-title");
+const speakersCheckbox = document.querySelector<HTMLInputElement>("#detect-speakers");
 
 function formatTimestamp(seconds: number) {
   const tenths = Math.round(seconds * 10);
@@ -46,13 +49,24 @@ function setDownload(link: HTMLAnchorElement, cues: Cue[], filename: string, for
 
 if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && downloadSrt &&
    translateButton && translationPanel && translationStatus && translationResult && downloadTranslation && exportFormat &&
-   workProgress && cancelWork && batchStatus && downloadBatch) {
+   workProgress && cancelWork && batchStatus && downloadBatch && languageSelect && translationTitle && speakersCheckbox) {
   let worker: Worker | undefined;
   let activeJob: AbortController | undefined;
   let plainText = "";
   let timestampText = "";
   let cues: Cue[] = [];
   let filename = "";
+  let cueLanguage: SpeechLanguage = "en";
+  const selectedLanguage = (): SpeechLanguage => languageSelect.value === "zh" ? "zh" : "en";
+
+  const updateLanguage = (language: SpeechLanguage) => {
+    cueLanguage = language;
+    const target = language === "en" ? "Chinese" : "English";
+    translateButton.textContent = `Translate to ${target}`;
+    translationTitle.textContent = `${target} translation`;
+    translationResult.lang = language === "en" ? "zh-Hans" : "en";
+    downloadTranslation.textContent = `Download ${target} SRT`;
+  };
 
   const clearTranslation = () => {
     clearDownload(downloadTranslation);
@@ -68,14 +82,18 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     setDownload(downloadSrt, cues, filename, format);
   };
 
-  const editor = setupEditor((editedCues, name, valid) => {
+  const editor = setupEditor((editedCues, name, valid, language) => {
     clearDownload(downloadSrt);
     clearTranslation();
     exportFormat.hidden = !valid || !editedCues.length;
     translateButton.hidden = exportFormat.hidden;
-    if(!valid) return;
+    if(!valid) {
+      copyButton.disabled = true;
+      return;
+    }
 
     cues = editedCues;
+    updateLanguage(language);
     filename = name;
     plainText = cues.map(cue => cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text).join("\n");
     timestampText = cues.map(cue =>
@@ -86,7 +104,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     copyButton.disabled = !plainText;
     timestampsButton.disabled = !plainText;
     if(cues.length) updateExport();
-  });
+  }, selectedLanguage);
 
   exportFormat.addEventListener("change", updateExport);
 
@@ -98,6 +116,8 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
   const setBusy = (busy: boolean) => {
     audioInput.disabled = busy;
     modelSelect.disabled = busy;
+    languageSelect.disabled = busy;
+    speakersCheckbox.disabled = busy;
     editor.setBusy(busy);
     workProgress.hidden = !busy;
     cancelWork.hidden = !busy;
@@ -153,7 +173,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     audioInput.value = "";
   });
 
-  const processFile = async (file: File, model: "base" | "tiny", signal: AbortSignal) => {
+  const processFile = async (file: File, model: "base" | "tiny", language: SpeechLanguage, signal: AbortSignal) => {
     clearDownload(downloadSrt);
     clearTranslation();
     editor.clear();
@@ -189,7 +209,9 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       let samples = rendered.getChannelData(0);
 
       errorMessage = "Couldn't transcribe this file. Try again.";
-      const message = await runWorker({type: "transcribe", samples, model}, audioStatus, signal, [samples.buffer]);
+      const message = await runWorker({
+        type: "transcribe", samples, model, language, speakers: speakersCheckbox.checked,
+      }, audioStatus, signal, [samples.buffer]);
       if(message.type !== "result") throw new Error("Expected a transcript");
       const result = message.result;
       plainText = result.text.trim();
@@ -200,6 +222,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       }).join("\n");
 
       const chunks = result.chunks ?? [];
+      const speakerNames = new Map<string, string>();
       const durationMs = Math.round(audio.duration * 1_000);
       cues = chunks.flatMap(({timestamp: [start, end], text}, index) => {
         text = text.trim().replace(/\s+/g, " ");
@@ -211,18 +234,28 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
         return [{startMs, endMs, text}];
       }).sort((a, b) => a.startMs - b.startMs);
 
+      const turns = message.turns;
+      if(turns?.length) {
+        cues = cues.map(cue => ({...cue, speaker: speakerForCue(cue.startMs, cue.endMs, turns, speakerNames)}));
+        timestampText = cues.map(cue =>
+          `[${formatTimestamp(cue.startMs / 1000)}–${formatTimestamp(cue.endMs / 1000)}] ${cue.speaker ? `${cue.speaker}: ` : ""}${cue.text}`
+        ).join("\n");
+      }
+
       if(cues.length) {
-        editor.createDraft(cues, filename, file);
+        editor.createDraft(cues, filename, language, file);
         exportFormat.hidden = false;
         updateExport();
       }
       translateButton.hidden = !cues.length;
+      updateLanguage(language);
       translateButton.disabled = !cues.length;
 
       transcriptResult.textContent = plainText;
       timestampsButton.disabled = !plainText || !timestampText;
       copyButton.disabled = !plainText;
-      audioStatus.textContent = plainText ? "Transcription complete" : "No speech detected";
+      if(message.speakerError) audioStatus.textContent = "Transcription complete. Speaker detection failed.";
+      else audioStatus.textContent = plainText ? "Transcription complete" : "No speech detected";
       return cues;
     } catch (error) {
       audioStatus.textContent = signal.aborted ? "Transcription cancelled" : errorMessage;
@@ -236,6 +269,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     if(!files.length || activeJob) return;
     audioInput.value = "";
     const model = modelSelect.value === "base" ? "base" : "tiny";
+    const language = selectedLanguage();
     const job = new AbortController();
     const entries: Record<string, Uint8Array> = Object.create(null);
     activeJob = job;
@@ -247,7 +281,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       for(const [index, file] of files.entries()) {
         if(job.signal.aborted) break;
         batchStatus.textContent = `File ${index + 1} of ${files.length}: ${file.name}`;
-        const completed = await processFile(file, model, job.signal);
+        const completed = await processFile(file, model, language, job.signal);
         if(files.length < 2 || !completed.length) continue;
         const base = filename.replace(/[\\/]/g, "_");
         let name = `${base}.srt`;
@@ -280,13 +314,13 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     translationStatus.textContent = "Preparing translation...";
 
     try {
-      const message = await runWorker({type: "translate", segments: cues.map(cue => cue.text)}, translationStatus, job.signal);
+      const message = await runWorker({type: "translate", segments: cues.map(cue => cue.text), language: cueLanguage}, translationStatus, job.signal);
       if(message.type !== "translation" || message.segments.length !== cues.length) {
         throw new Error("Expected one translation per subtitle");
       }
       const translated = cues.map((cue, index) => ({...cue, text: message.segments[index]}));
       translationResult.textContent = message.segments.join("\n");
-      setDownload(downloadTranslation, translated, `${filename}.zh`);
+      setDownload(downloadTranslation, translated, `${filename}.${cueLanguage === "en" ? "zh" : "en"}`);
       translationStatus.textContent = "Translation complete";
     } catch (error) {
       translationStatus.textContent = job.signal.aborted ? "Translation cancelled" : "Couldn't translate the subtitles. Try again.";

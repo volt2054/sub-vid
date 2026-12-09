@@ -146,6 +146,12 @@ h2 {
   margin-top: .75rem;
 }
 
+.settings .checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+}
+
 .upload select,
 #export-format,
 #editor input,

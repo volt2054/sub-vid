@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node scripts/pack-wasm.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {
@@ -17,6 +17,13 @@
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
-    "fflate": "^0.8.4"
+    "diarization-js": "^0.1.0",
+    "fflate": "^0.8.4",
+    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0"
+  },
+  "overrides": {
+    "diarization-js": {
+      "onnxruntime-web": "$onnxruntime-web"
+    }
   }
 }

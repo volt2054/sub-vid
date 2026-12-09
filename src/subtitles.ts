@@ -1,5 +1,8 @@
+import type { DiarizationSegment } from "diarization-js";
+
 export type Cue = {startMs: number; endMs: number; text: string; speaker?: string};
 export type SubtitleFormat = "srt" | "vtt" | "txt";
+export type SpeechLanguage = "en" | "zh";
 
 export function formatCueTime(milliseconds: number, separator = ",") {
   const hours = Math.floor(milliseconds / 3_600_000);
@@ -57,4 +60,18 @@ export function writeSubtitles(cues: Cue[], format: SubtitleFormat) {
   });
   const header = format === "vtt" ? "WEBVTT\n\n" : "";
   return header + blocks.join(format === "txt" ? "\n" : "\n\n") + "\n";
+}
+
+export function speakerForCue(startMs: number, endMs: number, turns: DiarizationSegment[], names: Map<string, string>) {
+  const overlapBySpeaker = new Map<string, number>();
+  for(const turn of turns) {
+    if(turn.end * 1_000 <= startMs || turn.start * 1_000 >= endMs) continue;
+    const overlap = Math.min(turn.end * 1_000, endMs) - Math.max(turn.start * 1_000, startMs);
+    overlapBySpeaker.set(turn.speaker, (overlapBySpeaker.get(turn.speaker) ?? 0) + overlap);
+  }
+  const ranked = [...overlapBySpeaker].sort((a, b) => b[1] - a[1]);
+  const [best, second] = ranked;
+  if(!best || best[1] < (endMs - startMs) * .4 || (second && second[1] > best[1] * .75)) return undefined;
+  if(!names.has(best[0])) names.set(best[0], `Speaker ${names.size + 1}`);
+  return names.get(best[0]);
 }

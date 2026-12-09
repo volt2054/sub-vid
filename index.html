@@ -33,12 +33,18 @@
           </select>
           <details class="settings">
             <summary>Settings</summary>
+            <label for="speech-language">Spoken language</label>
+            <select id="speech-language">
+              <option value="en">English</option>
+              <option value="zh">Mandarin Chinese</option>
+            </select>
             <label for="whisper-model">Whisper model</label>
             <select id="whisper-model" aria-describedby="model-help">
               <option value="tiny">Tiny (faster)</option>
               <option value="base">Base (more accurate)</option>
             </select>
             <p id="model-help">Applies to the next file. Each model downloads on first use.</p>
+            <label class="checkbox-label"><input id="detect-speakers" type="checkbox" /> Detect speakers (experimental)</label>
           </details>
         </section>
 

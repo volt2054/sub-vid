@@ -1,7 +1,7 @@
 import { readDrafts, writeDrafts } from "./drafts";
 import type { Draft } from "./drafts";
 import { formatCueTime, parseCueTime, readSubtitles, validCue } from "./subtitles";
-import type { Cue } from "./subtitles";
+import type { Cue, SpeechLanguage } from "./subtitles";
 
 const editor = document.querySelector<HTMLDetailsElement>("#editor")!;
 const cueList = document.querySelector<HTMLOListElement>("#cue-list")!;
@@ -14,7 +14,15 @@ const player = document.querySelector<HTMLAudioElement>("#cue-player")!;
 const editorStatus = document.querySelector<HTMLParagraphElement>("#editor-status")!;
 const colors = ["#7345b9", "#136c8f", "#98491f", "#157458", "#a43958"];
 
-export function setupEditor(onEdit: (cues: Cue[], name: string, valid: boolean) => void) {
+function setSpeakerColor(row: HTMLElement, speaker: string) {
+  const index = Array.from(speaker).reduce((total, letter) => total + letter.charCodeAt(0), 0) % colors.length;
+  row.style.setProperty("--speaker-color", speaker ? colors[index] : "");
+}
+
+export function setupEditor(
+  onEdit: (cues: Cue[], name: string, valid: boolean, language: SpeechLanguage) => void,
+  selectedLanguage: () => SpeechLanguage,
+) {
   let drafts = readDrafts();
   let active: Draft | undefined;
 
@@ -59,8 +67,7 @@ export function setupEditor(onEdit: (cues: Cue[], name: string, valid: boolean) 
       start.setAttribute("aria-invalid", String(!Number.isSafeInteger(cue.startMs) || cue.startMs < 0));
       end.setAttribute("aria-invalid", String(!Number.isSafeInteger(cue.endMs) || cue.endMs <= cue.startMs));
       text.setAttribute("aria-invalid", String(!cue.text.trim()));
-      const colorIndex = Array.from(speaker).reduce((total, letter) => total + letter.charCodeAt(0), 0) % colors.length;
-      row.style.setProperty("--speaker-color", speaker ? colors[colorIndex] : "");
+      setSpeakerColor(row, speaker);
       return cue;
     });
 
@@ -72,7 +79,7 @@ export function setupEditor(onEdit: (cues: Cue[], name: string, valid: boolean) 
     } else {
       editorStatus.textContent = "Fix the highlighted subtitle fields to save or export.";
     }
-    onEdit(cues, draftName.value.trim() || "Untitled subtitles", valid);
+    onEdit(cues, draftName.value.trim() || "Untitled subtitles", valid, active.language ?? "en");
   }
 
   function addRow(cue: Cue) {
@@ -81,6 +88,7 @@ export function setupEditor(onEdit: (cues: Cue[], name: string, valid: boolean) 
     start.value = formatCueTime(cue.startMs);
     row.querySelector<HTMLInputElement>(".cue-end")!.value = formatCueTime(cue.endMs);
     row.querySelector<HTMLInputElement>(".cue-speaker")!.value = cue.speaker ?? "";
+    setSpeakerColor(row.querySelector<HTMLElement>(".cue")!, cue.speaker ?? "");
     const text = row.querySelector<HTMLTextAreaElement>(".cue-text")!;
     text.value = cue.text;
     const play = row.querySelector<HTMLButtonElement>(".cue-play")!;
@@ -112,8 +120,8 @@ export function setupEditor(onEdit: (cues: Cue[], name: string, valid: boolean) 
     return draft;
   }
 
-  function createDraft(cues: Cue[], name: string, source?: File) {
-    const draft = {id: crypto.randomUUID(), name, cues: structuredClone(cues)};
+  function createDraft(cues: Cue[], name: string, language: SpeechLanguage, source?: File) {
+    const draft = {id: crypto.randomUUID(), name, language, cues: structuredClone(cues)};
     drafts.unshift(draft);
     showDraft(draft, source);
     saveDraft();
@@ -142,7 +150,8 @@ export function setupEditor(onEdit: (cues: Cue[], name: string, valid: boolean) 
     subtitleFile.value = "";
     if(!file) return;
     try {
-      createDraft(readSubtitles(await file.text()), file.name.replace(/\.[^.]+$/, ""));
+      const language = selectedLanguage();
+      createDraft(readSubtitles(await file.text()), file.name.replace(/\.[^.]+$/, ""), language);
       editor.open = true;
       updateCues();
     } catch (error) {
@@ -173,7 +182,7 @@ export function setupEditor(onEdit: (cues: Cue[], name: string, valid: boolean) 
     }
     drafts = remaining;
     clear();
-    onEdit([], "", true);
+    onEdit([], "", true, "en");
   });
 
   refreshDrafts();

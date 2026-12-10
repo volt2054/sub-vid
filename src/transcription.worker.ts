@@ -3,11 +3,15 @@ import type { AutomaticSpeechRecognitionOutput } from "@huggingface/transformers
 import type { SpeechLanguage } from "./subtitles";
 import * as ort from "onnxruntime-web/webgpu";
 import { detectSpeakers } from "./speakers";
+import { buildFixedWindows, detectSpeechSegments } from "./vad";
+import type { SpeechSegment } from "./vad";
 import type { DiarizationSegment } from "diarization-js";
 
 type NavigatorWithGpu = Navigator & {
     gpu?: { requestAdapter(): Promise<unknown | null> };
 };
+
+type WhisperChunk = NonNullable<AutomaticSpeechRecognitionOutput["chunks"]>[number];
 
 let runtimeReady = false;
 
@@ -40,6 +44,7 @@ export type TranscriptionRequest = {
     language: SpeechLanguage;
     speakers: boolean;
     device: InferenceDevice;
+    vad: boolean;
 };
 
 export type WorkerRequest =
@@ -49,7 +54,7 @@ export type WorkerRequest =
 export type TranscriptionMessage =
     | {type: "status"; text: string; progress?: number}
     | {type: "error"; text: string}
-    | {type: "result"; result: AutomaticSpeechRecognitionOutput; turns?: DiarizationSegment[]; speakerError?: boolean; device: ResolvedDevice; elapsedMs: number}
+    | {type: "result"; result: AutomaticSpeechRecognitionOutput; turns?: DiarizationSegment[]; speakerError?: boolean; vadError?: boolean; device: ResolvedDevice; elapsedMs: number}
     | {type: "translation"; segments: string[]};
 
 function sendMessage(message: TranscriptionMessage) {
@@ -89,16 +94,46 @@ async function getTranscriber(modelId: string, name: string, device: ResolvedDev
     return loaded;
 }
 
-async function runWhisper(samples: Float32Array, modelId: string, name: string, language: SpeechLanguage, device: ResolvedDevice) {
+async function transcribeWindows(
+    samples: Float32Array,
+    windows: SpeechSegment[],
+    modelId: string,
+    name: string,
+    language: SpeechLanguage,
+    device: ResolvedDevice,
+) {
     const transcriber = await getTranscriber(modelId, name, device);
-    sendMessage({type: "status", text: `Transcribing with Whisper ${name}...`});
     const startedAt = performance.now();
-    const result = await transcriber(samples, {
-        chunk_length_s: 30,
-        return_timestamps: true,
-        ...(language === "zh" ? {language: "chinese", task: "transcribe"} : {}),
-    });
-    return {result, elapsedMs: Math.max(1, Math.round(performance.now() - startedAt))};
+    const chunks: WhisperChunk[] = [];
+    const texts: string[] = [];
+    for(const [index, window] of windows.entries()) {
+        sendMessage({type: "status", text: `Transcribing segment ${index + 1} of ${windows.length} with Whisper ${name}...`});
+        const output = await transcriber(samples.subarray(window.startSample, window.endSample), {
+            chunk_length_s: 30,
+            return_timestamps: true,
+            ...(language === "zh" ? {language: "chinese", task: "transcribe"} : {}),
+        });
+        const text = output.text.trim();
+        if(text) texts.push(text);
+        const outputChunks = output.chunks ?? [];
+        for(const [chunkIndex, chunk] of outputChunks.entries()) {
+            const [rawStart, rawEnd] = chunk.timestamp;
+            if(rawStart == null || !Number.isFinite(rawStart)) continue;
+            const start = Math.min(window.endSec, Math.max(window.startSec, window.startSec + rawStart));
+            const fallbackEnd = outputChunks[chunkIndex + 1]?.timestamp[0];
+            const endOffset = rawEnd != null && Number.isFinite(rawEnd)
+                ? rawEnd
+                : fallbackEnd != null && Number.isFinite(fallbackEnd)
+                    ? fallbackEnd
+                    : window.endSec - window.startSec;
+            const end = Math.min(window.endSec, Math.max(start, window.startSec + endOffset));
+            chunks.push({text: chunk.text, timestamp: [start, end]});
+        }
+    }
+    return {
+        result: {text: texts.join(" ").trim(), chunks},
+        elapsedMs: Math.max(1, Math.round(performance.now() - startedAt)),
+    };
 }
 
 function loadTranslator(language: SpeechLanguage) {
@@ -153,7 +188,7 @@ self.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
             translator = undefined;
             await previous.dispose();
         }
-        const {samples, model, language, speakers, device} = event.data;
+        const {samples, model, language, speakers, device, vad} = event.data;
         const name = model === "base" ? "Base" : "Tiny";
         const modelId = `Xenova/whisper-${model}${language === "en" ? ".en" : ""}`;
         let resolved: ResolvedDevice = "wasm";
@@ -162,30 +197,52 @@ self.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
             else if(device === "webgpu") sendMessage({type: "status", text: "WebGPU unavailable, falling back to WebAssembly..."});
         }
 
+        let windows: SpeechSegment[];
+        let vadError = false;
+        if(vad) {
+            try {
+                windows = await detectSpeechSegments(samples, (text, progress) => {
+                    sendMessage({type: "status", text, progress});
+                });
+            } catch (error) {
+                console.error(error);
+                vadError = true;
+                windows = buildFixedWindows(samples.length);
+            }
+        } else {
+            windows = buildFixedWindows(samples.length);
+        }
+
+        if(!windows.length) {
+            sendMessage({type: "result", result: {text: "", chunks: []}, vadError, device: resolved, elapsedMs: 1});
+            return;
+        }
+
         let result: AutomaticSpeechRecognitionOutput;
         let elapsedMs: number;
         try {
-            ({result, elapsedMs} = await runWhisper(samples, modelId, name, language, resolved));
+            ({result, elapsedMs} = await transcribeWindows(samples, windows, modelId, name, language, resolved));
         } catch (error) {
             if(resolved !== "webgpu") throw error;
             console.error(error);
             await disposeTranscribers();
             sendMessage({type: "status", text: "WebGPU unavailable, falling back to WebAssembly..."});
             resolved = "wasm";
-            ({result, elapsedMs} = await runWhisper(samples, modelId, name, language, resolved));
+            ({result, elapsedMs} = await transcribeWindows(samples, windows, modelId, name, language, resolved));
         }
+
         if(speakers && result.text.trim()) {
             try {
                 const turns = await detectSpeakers(samples, (text, progress) => {
                     sendMessage({type: "status", text, progress});
                 });
-                sendMessage({type: "result", result, turns, device: resolved, elapsedMs});
+                sendMessage({type: "result", result, turns, vadError, device: resolved, elapsedMs});
             } catch (error) {
                 console.error(error);
-                sendMessage({type: "result", result, speakerError: true, device: resolved, elapsedMs});
+                sendMessage({type: "result", result, speakerError: true, vadError, device: resolved, elapsedMs});
             }
         } else {
-            sendMessage({type: "result", result, device: resolved, elapsedMs});
+            sendMessage({type: "result", result, vadError, device: resolved, elapsedMs});
         }
     } catch (error) {
         sendMessage({type: "error", text: error instanceof Error ? error.message : String(error)});

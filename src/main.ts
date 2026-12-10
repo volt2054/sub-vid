@@ -26,6 +26,7 @@ const downloadBatch = document.querySelector<HTMLAnchorElement>("#download-batch
 const languageSelect = document.querySelector<HTMLSelectElement>("#speech-language");
 const translationTitle = document.querySelector<HTMLHeadingElement>("#translation-title");
 const speakersCheckbox = document.querySelector<HTMLInputElement>("#detect-speakers");
+const vadCheckbox = document.querySelector<HTMLInputElement>("#use-vad");
 const sampleButton = document.querySelector<HTMLButtonElement>("#try-sample");
 
 function formatTimestamp(seconds: number) {
@@ -51,7 +52,8 @@ function setDownload(link: HTMLAnchorElement, cues: Cue[], filename: string, for
 
 if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && computeDevice && downloadSrt &&
    translateButton && translationPanel && translationStatus && translationResult && downloadTranslation && exportFormat &&
-   workProgress && cancelWork && batchStatus && downloadBatch && languageSelect && translationTitle && speakersCheckbox && sampleButton) {
+   workProgress && cancelWork && batchStatus && downloadBatch && languageSelect && translationTitle && speakersCheckbox &&
+   vadCheckbox && sampleButton) {
   let worker: Worker | undefined;
   let activeJob: AbortController | undefined;
   let plainText = "";
@@ -123,6 +125,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     computeDevice.disabled = busy;
     languageSelect.disabled = busy;
     speakersCheckbox.disabled = busy;
+    vadCheckbox.disabled = busy;
     sampleButton.disabled = busy;
     editor.setBusy(busy);
     workProgress.hidden = !busy;
@@ -217,6 +220,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       errorMessage = "Couldn't transcribe this file. Try again.";
       const message = await runWorker({
         type: "transcribe", samples, model, language, speakers: speakersCheckbox.checked, device: selectedDevice(),
+        vad: vadCheckbox.checked,
       }, audioStatus, signal, [samples.buffer]);
       if(message.type !== "result") throw new Error("Expected a transcript");
       const result = message.result;
@@ -262,8 +266,12 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       copyButton.disabled = !plainText;
       const backend = message.device === "webgpu" ? "WebGPU" : "WASM";
       const elapsed = `${(message.elapsedMs / 1000).toFixed(1)} s`;
-      if(message.speakerError) audioStatus.textContent = `Transcription complete (${backend}, ${elapsed}). Speaker detection failed.`;
-      else audioStatus.textContent = plainText ? `Transcription complete (${backend}, ${elapsed})` : "No speech detected";
+      const notes = [
+        message.speakerError ? "Speaker detection failed." : "",
+        message.vadError ? "Voice detection failed; transcribed full audio." : "",
+      ].filter(Boolean).join(" ");
+      if(plainText) audioStatus.textContent = notes ? `Transcription complete (${backend}, ${elapsed}). ${notes}` : `Transcription complete (${backend}, ${elapsed})`;
+      else audioStatus.textContent = notes ? `No speech detected. ${notes}` : "No speech detected";
       return cues;
     } catch (error) {
       audioStatus.textContent = signal.aborted ? "Transcription cancelled" : errorMessage;

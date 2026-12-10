@@ -3,7 +3,7 @@ import { strToU8, zipSync } from "fflate";
 import { setupEditor } from "./editor";
 import { speakerForCue, writeSubtitles } from "./subtitles";
 import type { Cue, SpeechLanguage, SubtitleFormat } from "./subtitles";
-import type { TranscriptionMessage, WorkerRequest } from "./transcription.worker";
+import type { InferenceDevice, TranscriptionMessage, WorkerRequest } from "./transcription.worker";
 
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
 const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status");
@@ -11,6 +11,7 @@ const transcriptResult = document.querySelector<HTMLParagraphElement>("#transcri
 const copyButton = document.querySelector<HTMLButtonElement>("#copy-button");
 const timestampsButton = document.querySelector<HTMLButtonElement>("#timestamps-button");
 const modelSelect = document.querySelector<HTMLSelectElement>("#whisper-model");
+const computeDevice = document.querySelector<HTMLSelectElement>("#compute-device");
 const downloadSrt = document.querySelector<HTMLAnchorElement>("#download-srt");
 const translateButton = document.querySelector<HTMLButtonElement>("#translate-button");
 const translationPanel = document.querySelector<HTMLElement>("#translation");
@@ -48,7 +49,7 @@ function setDownload(link: HTMLAnchorElement, cues: Cue[], filename: string, for
   link.hidden = false;
 }
 
-if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && downloadSrt &&
+if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && computeDevice && downloadSrt &&
    translateButton && translationPanel && translationStatus && translationResult && downloadTranslation && exportFormat &&
    workProgress && cancelWork && batchStatus && downloadBatch && languageSelect && translationTitle && speakersCheckbox && sampleButton) {
   let worker: Worker | undefined;
@@ -59,6 +60,8 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
   let filename = "";
   let cueLanguage: SpeechLanguage = "en";
   const selectedLanguage = (): SpeechLanguage => languageSelect.value === "zh" ? "zh" : "en";
+  const selectedDevice = (): InferenceDevice =>
+    computeDevice.value === "webgpu" || computeDevice.value === "wasm" ? computeDevice.value : "auto";
 
   const updateLanguage = (language: SpeechLanguage) => {
     cueLanguage = language;
@@ -117,6 +120,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
   const setBusy = (busy: boolean) => {
     audioInput.disabled = busy;
     modelSelect.disabled = busy;
+    computeDevice.disabled = busy;
     languageSelect.disabled = busy;
     speakersCheckbox.disabled = busy;
     sampleButton.disabled = busy;
@@ -212,7 +216,7 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
 
       errorMessage = "Couldn't transcribe this file. Try again.";
       const message = await runWorker({
-        type: "transcribe", samples, model, language, speakers: speakersCheckbox.checked,
+        type: "transcribe", samples, model, language, speakers: speakersCheckbox.checked, device: selectedDevice(),
       }, audioStatus, signal, [samples.buffer]);
       if(message.type !== "result") throw new Error("Expected a transcript");
       const result = message.result;
@@ -256,8 +260,10 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       transcriptResult.textContent = plainText;
       timestampsButton.disabled = !plainText || !timestampText;
       copyButton.disabled = !plainText;
-      if(message.speakerError) audioStatus.textContent = "Transcription complete. Speaker detection failed.";
-      else audioStatus.textContent = plainText ? "Transcription complete" : "No speech detected";
+      const backend = message.device === "webgpu" ? "WebGPU" : "WASM";
+      const elapsed = `${(message.elapsedMs / 1000).toFixed(1)} s`;
+      if(message.speakerError) audioStatus.textContent = `Transcription complete (${backend}, ${elapsed}). Speaker detection failed.`;
+      else audioStatus.textContent = plainText ? `Transcription complete (${backend}, ${elapsed})` : "No speech detected";
       return cues;
     } catch (error) {
       audioStatus.textContent = signal.aborted ? "Transcription cancelled" : errorMessage;

@@ -45,6 +45,12 @@
               <option value="base">Base (more accurate)</option>
             </select>
             <p id="model-help">Applies to the next file. Each model downloads on first use.</p>
+            <label for="compute-device">Acceleration</label>
+            <select id="compute-device">
+              <option value="auto">Auto (WebGPU if available)</option>
+              <option value="webgpu">WebGPU</option>
+              <option value="wasm">WebAssembly (CPU)</option>
+            </select>
             <label class="checkbox-label"><input id="detect-speakers" type="checkbox" /> Detect speakers (experimental)</label>
           </details>
         </section>

@@ -8,6 +8,7 @@ import type { InferenceDevice, TranscriptionMessage, WorkerRequest } from "./tra
 const audioInput = document.querySelector<HTMLInputElement>("#audio-file");
 const audioStatus = document.querySelector<HTMLParagraphElement>("#audio-status");
 const transcriptResult = document.querySelector<HTMLParagraphElement>("#transcript-result");
+const transcriptPanel = document.querySelector<HTMLElement>(".transcript");
 const copyButton = document.querySelector<HTMLButtonElement>("#copy-button");
 const timestampsButton = document.querySelector<HTMLButtonElement>("#timestamps-button");
 const modelSelect = document.querySelector<HTMLSelectElement>("#whisper-model");
@@ -50,7 +51,7 @@ function setDownload(link: HTMLAnchorElement, cues: Cue[], filename: string, for
   link.hidden = false;
 }
 
-if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButton && modelSelect && computeDevice && downloadSrt &&
+if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButton && timestampsButton && modelSelect && computeDevice && downloadSrt &&
    translateButton && translationPanel && translationStatus && translationResult && downloadTranslation && exportFormat &&
    workProgress && cancelWork && batchStatus && downloadBatch && languageSelect && translationTitle && speakersCheckbox &&
    vadCheckbox && sampleButton) {
@@ -139,7 +140,13 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
     activeJob?.abort();
   });
 
-  const runWorker = (request: WorkerRequest, status: HTMLParagraphElement, signal: AbortSignal, transfer: Transferable[] = []) => {
+  const runWorker = (
+    request: WorkerRequest,
+    status: HTMLParagraphElement,
+    signal: AbortSignal,
+    transfer: Transferable[] = [],
+    onPartial?: (message: Extract<TranscriptionMessage, {type: "partial"}>) => void,
+  ) => {
     signal.throwIfAborted();
     worker ??= new Worker(
       new URL("./transcription.worker.ts", import.meta.url),
@@ -161,6 +168,8 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
         if(message.type === "status") {
           status.textContent = message.text;
           updateProgress(message.progress);
+        } else if(message.type === "partial") {
+          onPartial?.(message);
         } else if(message.type === "error") {
           reject(new Error(message.text));
         } else if(message.type === "result" || message.type === "translation") {
@@ -218,10 +227,42 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       let samples = rendered.getChannelData(0);
 
       errorMessage = "Couldn't transcribe this file. Try again.";
+      const durationMs = Math.round(audio.duration * 1_000);
+      let streamedCues: Cue[] = [];
+      const renderStreamed = () => {
+        plainText = streamedCues.map(cue => cue.text).join("\n");
+        timestampText = streamedCues.map(cue =>
+          `[${formatTimestamp(cue.startMs / 1000)}–${formatTimestamp(cue.endMs / 1000)}] ${cue.text}`
+        ).join("\n");
+        const showTimestamps = timestampsButton.getAttribute("aria-pressed") === "true";
+        transcriptResult.textContent = showTimestamps ? timestampText : plainText;
+        copyButton.disabled = !plainText;
+        timestampsButton.disabled = !plainText;
+      };
+
+      transcriptPanel.dataset.streaming = "true";
       const message = await runWorker({
         type: "transcribe", samples, model, language, speakers: speakersCheckbox.checked, device: selectedDevice(),
         vad: vadCheckbox.checked,
-      }, audioStatus, signal, [samples.buffer]);
+      }, audioStatus, signal, [samples.buffer], (partial) => {
+        if(!partial.chunks.length && partial.progress === 0) {
+          streamedCues = [];
+          renderStreamed();
+          updateProgress(0);
+          return;
+        }
+        for(const {timestamp: [start, end], text} of partial.chunks) {
+          const trimmed = text.trim().replace(/\s+/g, " ");
+          if(start == null || !Number.isFinite(start) || !trimmed) continue;
+          const startMs = Math.max(0, Math.round(start * 1_000));
+          const endMs = Math.min(durationMs, Math.round((end ?? start) * 1_000));
+          if(!Number.isFinite(endMs) || endMs <= startMs) continue;
+          streamedCues.push({startMs, endMs, text: trimmed});
+        }
+        streamedCues.sort((a, b) => a.startMs - b.startMs);
+        renderStreamed();
+        updateProgress(partial.progress);
+      });
       if(message.type !== "result") throw new Error("Expected a transcript");
       const result = message.result;
       plainText = result.text.trim();
@@ -233,7 +274,6 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
 
       const chunks = result.chunks ?? [];
       const speakerNames = new Map<string, string>();
-      const durationMs = Math.round(audio.duration * 1_000);
       cues = chunks.flatMap(({timestamp: [start, end], text}, index) => {
         text = text.trim().replace(/\s+/g, " ");
         if(start == null || !Number.isFinite(start) || !text) return [];
@@ -261,7 +301,8 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       updateLanguage(language);
       translateButton.disabled = !cues.length;
 
-      transcriptResult.textContent = plainText;
+      const showTimestamps = timestampsButton.getAttribute("aria-pressed") === "true";
+      transcriptResult.textContent = showTimestamps && timestampText ? timestampText : plainText;
       timestampsButton.disabled = !plainText || !timestampText;
       copyButton.disabled = !plainText;
       const backend = message.device === "webgpu" ? "WebGPU" : "WASM";
@@ -277,6 +318,8 @@ if(audioInput && audioStatus && transcriptResult && copyButton && timestampsButt
       audioStatus.textContent = signal.aborted ? "Transcription cancelled" : errorMessage;
       if(!signal.aborted) console.error(error);
       return [];
+    } finally {
+      delete transcriptPanel.dataset.streaming;
     }
   };
 

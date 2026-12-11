@@ -51,8 +51,14 @@ export type WorkerRequest =
     | ({type: "transcribe"} & TranscriptionRequest)
     | {type: "translate"; segments: string[]; language: SpeechLanguage};
 
+export type TranscriptChunk = {
+    timestamp: [number, number];
+    text: string;
+};
+
 export type TranscriptionMessage =
     | {type: "status"; text: string; progress?: number}
+    | {type: "partial"; chunks: TranscriptChunk[]; progress: number}
     | {type: "error"; text: string}
     | {type: "result"; result: AutomaticSpeechRecognitionOutput; turns?: DiarizationSegment[]; speakerError?: boolean; vadError?: boolean; device: ResolvedDevice; elapsedMs: number}
     | {type: "translation"; segments: string[]};
@@ -107,7 +113,11 @@ async function transcribeWindows(
     const chunks: WhisperChunk[] = [];
     const texts: string[] = [];
     for(const [index, window] of windows.entries()) {
-        sendMessage({type: "status", text: `Transcribing segment ${index + 1} of ${windows.length} with Whisper ${name}...`});
+        sendMessage({
+            type: "status",
+            text: `Transcribing segment ${index + 1} of ${windows.length} with Whisper ${name}...`,
+            progress: (index / windows.length) * 100,
+        });
         const output = await transcriber(samples.subarray(window.startSample, window.endSample), {
             chunk_length_s: 30,
             return_timestamps: true,
@@ -116,6 +126,7 @@ async function transcribeWindows(
         const text = output.text.trim();
         if(text) texts.push(text);
         const outputChunks = output.chunks ?? [];
+        const windowChunks: TranscriptChunk[] = [];
         for(const [chunkIndex, chunk] of outputChunks.entries()) {
             const [rawStart, rawEnd] = chunk.timestamp;
             if(rawStart == null || !Number.isFinite(rawStart)) continue;
@@ -128,7 +139,9 @@ async function transcribeWindows(
                     : window.endSec - window.startSec;
             const end = Math.min(window.endSec, Math.max(start, window.startSec + endOffset));
             chunks.push({text: chunk.text, timestamp: [start, end]});
+            if(chunk.text.trim()) windowChunks.push({text: chunk.text, timestamp: [start, end]});
         }
+        sendMessage({type: "partial", chunks: windowChunks, progress: ((index + 1) / windows.length) * 100});
     }
     return {
         result: {text: texts.join(" ").trim(), chunks},
@@ -227,6 +240,7 @@ self.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
             console.error(error);
             await disposeTranscribers();
             sendMessage({type: "status", text: "WebGPU unavailable, falling back to WebAssembly..."});
+            sendMessage({type: "partial", chunks: [], progress: 0});
             resolved = "wasm";
             ({result, elapsedMs} = await transcribeWindows(samples, windows, modelId, name, language, resolved));
         }

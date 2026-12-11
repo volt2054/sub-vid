@@ -242,6 +242,12 @@ h2 {
   border: 1px solid var(--border);
   border-radius: .625rem;
   background: #f8f7fb;
+  transition: border-color .2s ease, background-color .2s ease;
+}
+
+.transcript[data-streaming="true"] {
+  border-color: var(--accent);
+  background: #f4f1ff;
 }
 
 .transcript p {

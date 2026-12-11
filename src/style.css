@@ -89,7 +89,7 @@ h2 {
   font-size: .875rem;
 }
 
-#audio-file::file-selector-button {
+.upload input[type="file"]::file-selector-button {
   margin-right: .75rem;
   padding: .625rem .875rem;
   border: 0;
@@ -101,11 +101,11 @@ h2 {
   cursor: pointer;
 }
 
-#audio-file:enabled:hover::file-selector-button {
+.upload input[type="file"]:enabled:hover::file-selector-button {
   background: #38228d;
 }
 
-#audio-file:disabled::file-selector-button {
+.upload input[type="file"]:disabled::file-selector-button {
   opacity: .55;
   cursor: default;
 }
@@ -226,7 +226,7 @@ h2 {
   cursor: default;
 }
 
-#audio-file:focus-visible,
+.upload input[type="file"]:focus-visible,
 .settings summary:focus-visible,
 .settings select:focus-visible,
 .transcript-actions a:focus-visible,

@@ -2,7 +2,7 @@
 
 Sub Vid turns audio and video into editable subtitles in your browser. The app downloads model files when needed. Your recordings and transcript text stay on your device.
 
-[Open the live app](https://sub-vid.pages.dev/)
+[Open the live app](https://sub-vid.pages.dev/) · [macOS companion app](https://github.com/volt2054/sub-vid-mac)
 
 ## What you can do
 

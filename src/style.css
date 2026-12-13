@@ -22,12 +22,35 @@ body {
   padding: 0 clamp(1rem, 4vw, 3rem) 3rem;
 }
 
-.brand {
-  margin: 0;
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
   padding: 1.25rem 0;
   border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  margin: 0;
   color: var(--accent);
   font-weight: 750;
+}
+
+.companion-link {
+  color: var(--accent);
+  font-size: .875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.companion-link:hover {
+  text-decoration: underline;
+}
+
+.companion-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 .intro {

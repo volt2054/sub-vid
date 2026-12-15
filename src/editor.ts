@@ -10,9 +10,18 @@ const draftSelect = document.querySelector<HTMLSelectElement>("#saved-drafts")!;
 const draftName = document.querySelector<HTMLInputElement>("#draft-name")!;
 const subtitleFile = document.querySelector<HTMLInputElement>("#subtitle-file")!;
 const playbackFile = document.querySelector<HTMLInputElement>("#playback-file")!;
-const player = document.querySelector<HTMLAudioElement>("#cue-player")!;
+const mediaPreview = document.querySelector<HTMLDivElement>("#media-preview")!;
+const videoPlayer = document.querySelector<HTMLVideoElement>("#video-player")!;
+const audioPlayer = document.querySelector<HTMLAudioElement>("#cue-player")!;
+const captionOverlay = document.querySelector<HTMLDivElement>("#caption-overlay")!;
+const captionPrimary = document.querySelector<HTMLParagraphElement>("#caption-primary")!;
+const captionSecondary = document.querySelector<HTMLParagraphElement>("#caption-secondary")!;
 const editorStatus = document.querySelector<HTMLParagraphElement>("#editor-status")!;
 const colors = ["#7345b9", "#136c8f", "#98491f", "#157458", "#a43958"];
+
+function isVideoFile(file: File) {
+  return file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv|ogv)$/i.test(file.name);
+}
 
 function setSpeakerColor(row: HTMLElement, speaker: string) {
   const index = Array.from(speaker).reduce((total, letter) => total + letter.charCodeAt(0), 0) % colors.length;
@@ -25,18 +34,82 @@ export function setupEditor(
 ) {
   let drafts = readDrafts();
   let active: Draft | undefined;
+  let mediaUrl: string | undefined;
+  let activePlayer: HTMLMediaElement | undefined;
+  let translatedLines: string[] = [];
+
+  function clearActiveRows() {
+    cueList.querySelectorAll<HTMLElement>(".cue").forEach(row => row.removeAttribute("data-active"));
+  }
+
+  function syncCaption() {
+    if(!activePlayer || !active) {
+      captionOverlay.hidden = true;
+      return;
+    }
+    const currentMs = Math.round(activePlayer.currentTime * 1_000);
+    const activeIndex = active.cues.findIndex(cue => currentMs >= cue.startMs && currentMs < cue.endMs);
+    const rows = Array.from(cueList.querySelectorAll<HTMLElement>(".cue"));
+    rows.forEach((row, index) => {
+      if(index === activeIndex) row.dataset.active = "true";
+      else row.removeAttribute("data-active");
+    });
+    if(activeIndex < 0) {
+      captionOverlay.hidden = true;
+      return;
+    }
+    const cue = active.cues[activeIndex];
+    captionPrimary.textContent = cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text;
+    const translated = translatedLines[activeIndex]?.trim();
+    if(translated) {
+      captionSecondary.textContent = translated;
+      captionSecondary.hidden = false;
+    } else {
+      captionSecondary.textContent = "";
+      captionSecondary.hidden = true;
+    }
+    captionOverlay.hidden = false;
+  }
 
   function setPlayback(file?: File) {
-    if(player.hasAttribute("src")) {
-      URL.revokeObjectURL(player.src);
-      player.removeAttribute("src");
-      player.load();
+    for(const element of [videoPlayer, audioPlayer]) {
+      element.pause();
+      element.removeAttribute("src");
+      element.load();
+      element.hidden = true;
     }
-    player.hidden = !file;
-    if(file) player.src = URL.createObjectURL(file);
+    if(mediaUrl) {
+      URL.revokeObjectURL(mediaUrl);
+      mediaUrl = undefined;
+    }
+    activePlayer = undefined;
+    mediaPreview.hidden = true;
+    delete mediaPreview.dataset.mode;
+    captionOverlay.hidden = true;
+    captionPrimary.textContent = "";
+    captionSecondary.textContent = "";
+    captionSecondary.hidden = true;
+    clearActiveRows();
+
+    if(!file) {
+      cueList.querySelectorAll<HTMLButtonElement>(".cue-play").forEach(button => {
+        button.disabled = true;
+      });
+      return;
+    }
+
+    mediaUrl = URL.createObjectURL(file);
+    const video = isVideoFile(file);
+    const chosen: HTMLMediaElement = video ? videoPlayer : audioPlayer;
+    mediaPreview.dataset.mode = video ? "video" : "audio";
+    chosen.src = mediaUrl;
+    mediaPreview.hidden = false;
+    chosen.hidden = false;
+    activePlayer = chosen;
     cueList.querySelectorAll<HTMLButtonElement>(".cue-play").forEach(button => {
-      button.disabled = !file;
+      button.disabled = false;
     });
+    syncCaption();
   }
 
   function refreshDrafts() {
@@ -80,6 +153,7 @@ export function setupEditor(
       editorStatus.textContent = "Fix the highlighted subtitle fields to save or export.";
     }
     onEdit(cues, draftName.value.trim() || "Untitled subtitles", valid, active.language ?? "en");
+    syncCaption();
   }
 
   function addRow(cue: Cue) {
@@ -92,12 +166,12 @@ export function setupEditor(
     const text = row.querySelector<HTMLTextAreaElement>(".cue-text")!;
     text.value = cue.text;
     const play = row.querySelector<HTMLButtonElement>(".cue-play")!;
-    play.disabled = !player.hasAttribute("src");
+    play.disabled = !activePlayer;
     play.addEventListener("click", () => {
       const time = parseCueTime(start.value);
-      if(!Number.isFinite(time)) return;
-      player.currentTime = time / 1_000;
-      void player.play().catch(() => {
+      if(!Number.isFinite(time) || !activePlayer) return;
+      activePlayer.currentTime = time / 1_000;
+      void activePlayer.play().catch(() => {
         editorStatus.textContent = "This file couldn't be played by the browser.";
       });
     });
@@ -111,11 +185,13 @@ export function setupEditor(
 
   function showDraft(draft: Draft, source?: File) {
     active = draft;
+    translatedLines = [];
     editor.hidden = false;
     draftName.value = draft.name;
     cueList.replaceChildren();
     setPlayback(source);
     for(const cue of draft.cues) addRow(cue);
+    syncCaption();
     refreshDrafts();
     return draft;
   }
@@ -129,12 +205,22 @@ export function setupEditor(
 
   function clear() {
     active = undefined;
+    translatedLines = [];
     editor.hidden = true;
     editor.open = false;
     cueList.replaceChildren();
     playbackFile.value = "";
     setPlayback();
     refreshDrafts();
+  }
+
+  for(const element of [videoPlayer, audioPlayer]) {
+    for(const eventName of ["timeupdate", "seeked", "ended"]) {
+      element.addEventListener(eventName, () => {
+        if(element !== activePlayer) return;
+        syncCaption();
+      });
+    }
   }
 
   draftSelect.addEventListener("change", () => {
@@ -189,6 +275,10 @@ export function setupEditor(
   return {
     clear,
     createDraft,
+    setTranslation(lines: string[]) {
+      translatedLines = lines;
+      syncCaption();
+    },
     setBusy(busy: boolean) {
       draftSelect.disabled = busy;
       subtitleFile.disabled = busy;

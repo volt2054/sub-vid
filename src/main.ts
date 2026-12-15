@@ -81,6 +81,7 @@ if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButto
     translationStatus.textContent = "";
     translationResult.textContent = "";
     translateButton.disabled = false;
+    editor.setTranslation([]);
   };
 
   const updateExport = () => {
@@ -398,6 +399,7 @@ if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButto
       const translated = cues.map((cue, index) => ({...cue, text: message.segments[index]}));
       translationResult.textContent = message.segments.join("\n");
       setDownload(downloadTranslation, translated, `${filename}.${cueLanguage === "en" ? "zh" : "en"}`);
+      editor.setTranslation(message.segments);
       translationStatus.textContent = "Translation complete";
     } catch (error) {
       translationStatus.textContent = job.signal.aborted ? "Translation cancelled" : "Couldn't translate the subtitles. Try again.";

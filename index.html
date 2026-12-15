@@ -83,9 +83,16 @@
             <label for="draft-name">Draft name</label>
             <input id="draft-name" type="text" maxlength="160" />
             <button id="delete-draft" type="button">Delete draft</button>
-            <label for="playback-file">Audio for playback</label>
+            <label for="playback-file">Media for playback</label>
             <input id="playback-file" type="file" accept="audio/*,video/*" />
-            <audio id="cue-player" controls hidden></audio>
+            <div id="media-preview" class="media-preview" hidden>
+              <video id="video-player" controls playsinline hidden></video>
+              <audio id="cue-player" controls hidden></audio>
+              <div id="caption-overlay" class="caption-overlay" hidden>
+                <p id="caption-primary" class="caption-primary"></p>
+                <p id="caption-secondary" class="caption-secondary" hidden></p>
+              </div>
+            </div>
             <p id="editor-status" role="status"></p>
             <ol id="cue-list"></ol>
             <button id="add-cue" type="button">Add subtitle</button>

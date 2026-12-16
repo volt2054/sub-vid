@@ -93,6 +93,28 @@
                 <p id="caption-secondary" class="caption-secondary" hidden></p>
               </div>
             </div>
+            <details class="editor-tools">
+              <summary>Cue tools</summary>
+              <div class="tool-row">
+                <button id="undo-edit" type="button" disabled>Undo</button>
+              </div>
+              <div class="tool-row">
+                <select id="speaker-from" aria-label="Speaker to rename">
+                  <option value="">Choose a speaker</option>
+                </select>
+                <input id="speaker-to" type="text" placeholder="New name (blank to clear)" maxlength="60" />
+                <button id="rename-speaker" type="button">Rename speaker</button>
+              </div>
+              <div class="tool-row">
+                <input id="find-text" type="text" placeholder="Find in subtitles" />
+                <input id="replace-text" type="text" placeholder="Replace with" />
+                <button id="replace-all" type="button">Replace all</button>
+              </div>
+              <div class="tool-row">
+                <input id="shift-ms" type="number" step="100" value="0" aria-label="Shift timing in milliseconds" />
+                <button id="apply-shift" type="button">Shift timing (ms)</button>
+              </div>
+            </details>
             <p id="editor-status" role="status"></p>
             <ol id="cue-list"></ol>
             <button id="add-cue" type="button">Add subtitle</button>
@@ -120,6 +142,8 @@
         <label>Subtitle text <textarea class="cue-text" rows="2"></textarea></label>
         <div class="cue-actions">
           <button class="cue-play" type="button">Play from here</button>
+          <button class="cue-split" type="button">Split</button>
+          <button class="cue-merge" type="button">Merge next</button>
           <button class="cue-remove" type="button">Remove subtitle</button>
         </div>
       </li>

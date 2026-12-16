@@ -75,3 +75,96 @@ export function speakerForCue(startMs: number, endMs: number, turns: Diarization
   if(!names.has(best[0])) names.set(best[0], `Speaker ${names.size + 1}`);
   return names.get(best[0]);
 }
+
+export function renameSpeaker(cues: Cue[], from: string, to: string) {
+  const target = from.trim();
+  const next = to.trim();
+  let count = 0;
+  const result = cues.map(cue => {
+    if(!target || (cue.speaker ?? "").trim() !== target) return {...cue};
+    count++;
+    return {...cue, speaker: next || undefined};
+  });
+  return {cues: result, count};
+}
+
+export function replaceCueText(cues: Cue[], find: string, replaceWith: string) {
+  const needle = find;
+  let count = 0;
+  if(!needle) return {cues: cues.map(cue => ({...cue})), count};
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(escaped, "gi");
+  const result = cues.map(cue => ({
+    ...cue,
+    text: cue.text.replace(pattern, () => {
+      count++;
+      return replaceWith;
+    }),
+  }));
+  return {cues: result, count};
+}
+
+export function shiftCueTimes(cues: Cue[], deltaMs: number) {
+  const delta = Math.round(deltaMs);
+  if(!Number.isFinite(delta) || delta === 0) return cues.map(cue => ({...cue}));
+  return cues.map(cue => {
+    const startMs = Math.max(0, cue.startMs + delta);
+    const endMs = Math.max(startMs + 1, cue.endMs + delta);
+    return {...cue, startMs, endMs};
+  });
+}
+
+export function splitCue(cues: Cue[], index: number, splitAtMs?: number): Cue[] {
+  if(index < 0 || index >= cues.length) return cues.map(cue => ({...cue}));
+  const cue = cues[index];
+  const duration = cue.endMs - cue.startMs;
+  if(duration < 2) return cues.map(item => ({...item}));
+  const requested = splitAtMs != null && Number.isFinite(splitAtMs) ? Math.round(splitAtMs) : NaN;
+  const cutMs = Number.isFinite(requested) && requested > cue.startMs && requested < cue.endMs
+    ? requested
+    : cue.startMs + Math.floor(duration / 2);
+  const ratio = (cutMs - cue.startMs) / duration;
+  const text = cue.text.trim();
+  let first = text;
+  let second = text;
+  if(text.includes(" ")) {
+    const words = text.split(/\s+/).filter(Boolean);
+    if(words.length >= 2) {
+      let best = 1;
+      let bestDifference = Number.POSITIVE_INFINITY;
+      for(let wordCount = 1; wordCount < words.length; wordCount++) {
+        const characters = words.slice(0, wordCount).join(" ").length;
+        const difference = Math.abs(characters / text.length - ratio);
+        if(difference < bestDifference) {
+          bestDifference = difference;
+          best = wordCount;
+        }
+      }
+      first = words.slice(0, best).join(" ");
+      second = words.slice(best).join(" ");
+    }
+  } else if(text.length >= 2) {
+    const cut = Math.max(1, Math.min(text.length - 1, Math.round(text.length * ratio)));
+    first = text.slice(0, cut);
+    second = text.slice(cut);
+  }
+  return [
+    ...cues.slice(0, index),
+    {...cue, endMs: cutMs, text: first},
+    {...cue, startMs: cutMs, text: second},
+    ...cues.slice(index + 1),
+  ];
+}
+
+export function mergeCueWithNext(cues: Cue[], index: number): Cue[] {
+  if(index < 0 || index >= cues.length - 1) return cues.map(cue => ({...cue}));
+  const first = cues[index];
+  const second = cues[index + 1];
+  const merged: Cue = {
+    startMs: first.startMs,
+    endMs: Math.max(first.endMs, second.endMs),
+    text: [first.text.trim(), second.text.trim()].filter(Boolean).join(" "),
+    speaker: first.speaker || second.speaker || undefined,
+  };
+  return [...cues.slice(0, index), merged, ...cues.slice(index + 2)];
+}

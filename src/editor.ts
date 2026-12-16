@@ -1,6 +1,16 @@
 import { readDrafts, writeDrafts } from "./drafts";
 import type { Draft } from "./drafts";
-import { formatCueTime, parseCueTime, readSubtitles, validCue } from "./subtitles";
+import {
+  formatCueTime,
+  mergeCueWithNext,
+  parseCueTime,
+  readSubtitles,
+  renameSpeaker,
+  replaceCueText,
+  shiftCueTimes,
+  splitCue,
+  validCue,
+} from "./subtitles";
 import type { Cue, SpeechLanguage } from "./subtitles";
 
 const editor = document.querySelector<HTMLDetailsElement>("#editor")!;
@@ -17,7 +27,17 @@ const captionOverlay = document.querySelector<HTMLDivElement>("#caption-overlay"
 const captionPrimary = document.querySelector<HTMLParagraphElement>("#caption-primary")!;
 const captionSecondary = document.querySelector<HTMLParagraphElement>("#caption-secondary")!;
 const editorStatus = document.querySelector<HTMLParagraphElement>("#editor-status")!;
+const undoButton = document.querySelector<HTMLButtonElement>("#undo-edit")!;
+const speakerFrom = document.querySelector<HTMLSelectElement>("#speaker-from")!;
+const speakerTo = document.querySelector<HTMLInputElement>("#speaker-to")!;
+const renameSpeakerButton = document.querySelector<HTMLButtonElement>("#rename-speaker")!;
+const findText = document.querySelector<HTMLInputElement>("#find-text")!;
+const replaceText = document.querySelector<HTMLInputElement>("#replace-text")!;
+const replaceAllButton = document.querySelector<HTMLButtonElement>("#replace-all")!;
+const shiftMs = document.querySelector<HTMLInputElement>("#shift-ms")!;
+const applyShiftButton = document.querySelector<HTMLButtonElement>("#apply-shift")!;
 const colors = ["#7345b9", "#136c8f", "#98491f", "#157458", "#a43958"];
+const maxUndoEntries = 30;
 
 function isVideoFile(file: File) {
   return file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv|ogv)$/i.test(file.name);
@@ -37,6 +57,7 @@ export function setupEditor(
   let mediaUrl: string | undefined;
   let activePlayer: HTMLMediaElement | undefined;
   let translatedLines: string[] = [];
+  let undoStack: Cue[][] = [];
 
   function clearActiveRows() {
     cueList.querySelectorAll<HTMLElement>(".cue").forEach(row => row.removeAttribute("data-active"));
@@ -129,6 +150,35 @@ export function setupEditor(
     refreshDrafts();
   }
 
+  function updateUndoButton() {
+    undoButton.disabled = undoStack.length === 0;
+  }
+
+  function pushUndo() {
+    if(!active) return;
+    undoStack.push(structuredClone(active.cues));
+    if(undoStack.length > maxUndoEntries) undoStack.shift();
+    updateUndoButton();
+  }
+
+  function refreshSpeakers() {
+    const previous = speakerFrom.value;
+    const speakers = [...new Set((active?.cues ?? []).map(cue => (cue.speaker ?? "").trim()).filter(Boolean))].sort(
+      (a, b) => a.localeCompare(b),
+    );
+    speakerFrom.replaceChildren(new Option("Choose a speaker", ""));
+    for(const speaker of speakers) speakerFrom.add(new Option(speaker, speaker));
+    speakerFrom.value = speakers.includes(previous) ? previous : "";
+  }
+
+  function refreshMergeButtons() {
+    const rows = Array.from(cueList.querySelectorAll<HTMLElement>(".cue"));
+    rows.forEach((row, index) => {
+      const merge = row.querySelector<HTMLButtonElement>(".cue-merge");
+      if(merge) merge.disabled = index === rows.length - 1;
+    });
+  }
+
   function updateCues() {
     if(!active) return;
     const cues = Array.from(cueList.querySelectorAll<HTMLElement>(".cue"), row => {
@@ -149,6 +199,7 @@ export function setupEditor(
       active.cues = cues;
       active.name = draftName.value.trim() || "Untitled subtitles";
       saveDraft();
+      refreshSpeakers();
     } else {
       editorStatus.textContent = "Fix the highlighted subtitle fields to save or export.";
     }
@@ -175,22 +226,83 @@ export function setupEditor(
         editorStatus.textContent = "This file couldn't be played by the browser.";
       });
     });
+    row.querySelector(".cue-split")!.addEventListener("click", () => {
+      const element = text.closest<HTMLElement>(".cue");
+      if(!element || !active) return;
+      const index = Array.from(cueList.children).indexOf(element);
+      const cue = active.cues[index];
+      if(!cue) return;
+      const playheadMs = activePlayer ? Math.round(activePlayer.currentTime * 1_000) : NaN;
+      const splitAtMs = Number.isFinite(playheadMs) && playheadMs > cue.startMs && playheadMs < cue.endMs
+        ? playheadMs
+        : undefined;
+      const next = splitCue(active.cues, index, splitAtMs);
+      if(next.length === active.cues.length) return;
+      pushUndo();
+      applyStructuredCues(next, "Split subtitle");
+    });
+    row.querySelector(".cue-merge")!.addEventListener("click", () => {
+      const element = text.closest<HTMLElement>(".cue");
+      if(!element || !active) return;
+      const index = Array.from(cueList.children).indexOf(element);
+      const next = mergeCueWithNext(active.cues, index);
+      if(next.length === active.cues.length) return;
+      pushUndo();
+      applyStructuredCues(next, "Merged subtitle");
+    });
     row.querySelector(".cue-remove")!.addEventListener("click", () => {
+      pushUndo();
       text.closest(".cue")?.remove();
       updateCues();
+      refreshSpeakers();
+      refreshMergeButtons();
     });
     cueList.append(row);
     return text;
   }
 
+  function renderCues(cues: Cue[]) {
+    cueList.replaceChildren();
+    for(const cue of cues) addRow(cue);
+    refreshSpeakers();
+    refreshMergeButtons();
+  }
+
+  function applyStructuredCues(nextCues: Cue[], statusText: string) {
+    if(!active) return;
+    renderCues(nextCues);
+    const valid = nextCues.every(validCue);
+    if(valid) {
+      active.cues = nextCues;
+      active.name = draftName.value.trim() || "Untitled subtitles";
+      saveDraft();
+      onEdit(nextCues, active.name, true, active.language ?? "en");
+      syncCaption();
+      editorStatus.textContent = statusText;
+    } else {
+      updateCues();
+    }
+  }
+
+  function undoEdit() {
+    const previous = undoStack.pop();
+    updateUndoButton();
+    if(!previous || !active) return;
+    applyStructuredCues(previous, "Undid the last edit");
+  }
+
   function showDraft(draft: Draft, source?: File) {
     active = draft;
     translatedLines = [];
+    undoStack = [];
+    updateUndoButton();
     editor.hidden = false;
     draftName.value = draft.name;
     cueList.replaceChildren();
     setPlayback(source);
     for(const cue of draft.cues) addRow(cue);
+    refreshSpeakers();
+    refreshMergeButtons();
     syncCaption();
     refreshDrafts();
     return draft;
@@ -206,11 +318,14 @@ export function setupEditor(
   function clear() {
     active = undefined;
     translatedLines = [];
+    undoStack = [];
+    updateUndoButton();
     editor.hidden = true;
     editor.open = false;
     cueList.replaceChildren();
     playbackFile.value = "";
     setPlayback();
+    refreshSpeakers();
     refreshDrafts();
   }
 
@@ -252,10 +367,13 @@ export function setupEditor(
   draftName.addEventListener("change", updateCues);
   document.querySelector("#add-cue")!.addEventListener("click", () => {
     if(!active) return;
+    pushUndo();
     const last = cueList.lastElementChild?.querySelector<HTMLInputElement>(".cue-end");
     const startMs = parseCueTime(last?.value ?? "") || 0;
     addRow({startMs, endMs: startMs + 2_000, text: ""}).focus();
     updateCues();
+    refreshSpeakers();
+    refreshMergeButtons();
   });
   document.querySelector("#delete-draft")!.addEventListener("click", () => {
     if(!active || !window.confirm(`Delete the draft “${active.name}”?`)) return;
@@ -271,7 +389,54 @@ export function setupEditor(
     onEdit([], "", true, "en");
   });
 
+  undoButton.addEventListener("click", undoEdit);
+  document.addEventListener("keydown", event => {
+    if(!((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "z")) return;
+    const target = event.target;
+    if(!(target instanceof Node) || !editor.contains(target)) return;
+    if(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+    if(!undoStack.length) return;
+    event.preventDefault();
+    undoEdit();
+  });
+
+  renameSpeakerButton.addEventListener("click", () => {
+    if(!active) return;
+    const {cues, count} = renameSpeaker(active.cues, speakerFrom.value, speakerTo.value);
+    if(!count) {
+      editorStatus.textContent = "No subtitles use that speaker.";
+      return;
+    }
+    pushUndo();
+    applyStructuredCues(cues, `Updated ${count} subtitle${count === 1 ? "" : "s"}`);
+    speakerTo.value = "";
+  });
+
+  replaceAllButton.addEventListener("click", () => {
+    if(!active) return;
+    const {cues, count} = replaceCueText(active.cues, findText.value, replaceText.value);
+    if(!count) {
+      editorStatus.textContent = "Nothing matched that text.";
+      return;
+    }
+    pushUndo();
+    applyStructuredCues(cues, `Replaced ${count} match${count === 1 ? "" : "es"}`);
+  });
+
+  applyShiftButton.addEventListener("click", () => {
+    if(!active) return;
+    const delta = Number.parseInt(shiftMs.value, 10);
+    if(!Number.isFinite(delta) || delta === 0) {
+      editorStatus.textContent = "Enter a timing shift other than 0 ms.";
+      return;
+    }
+    pushUndo();
+    applyStructuredCues(shiftCueTimes(active.cues, delta), `Shifted timing by ${delta > 0 ? "+" : ""}${delta} ms`);
+  });
+
   refreshDrafts();
+  refreshSpeakers();
+  updateUndoButton();
   return {
     clear,
     createDraft,

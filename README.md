@@ -11,6 +11,8 @@ Sub Vid turns audio and video into editable subtitles in your browser. The app d
 - Turn on **Skip silence (Silero VAD)** to transcribe only detected speech. Long recordings are split into windows of speech, and cues appear in the transcript as each window finishes.
 - Upload a batch of files. Sub Vid processes them one at a time, shows the current stage, and lets you cancel. Successful files can be downloaded together as a ZIP of SRTs.
 - Import SRT or VTT, edit cue times and text, and play from any cue. Drafts save in your browser. Attach the original media again if you reopen a draft and want playback.
+- Preview audio or video with captions that follow playback. The current cue is highlighted in the list, and translated lines appear as a second caption line under the video or player.
+- Edit cues in bulk: rename a speaker across the transcript, find and replace text, shift all timings by a number of milliseconds, split a cue at the playhead, merge a cue with the next one, and undo the last change.
 - Add speaker labels manually or enable experimental speaker detection before uploading. The editor uses consistent colours for each speaker label. Exports include speaker names in the subtitle text.
 - Download SRT, WebVTT, or plain text. Translate between English and Chinese and export a separate SRT with the original cue timings.
 
@@ -18,8 +20,11 @@ Sub Vid turns audio and video into editable subtitles in your browser. The app d
 
 ```sh
 npm ci --ignore-scripts
+npm test
 npm run dev
 ```
+
+`npm test` runs the Vitest unit tests for subtitle parsing, cue editing helpers, and voice detection window packing. `npm run build` type-checks the app and bundles it.
 
 The browser needs to be able to decode the input audio track. MP4 with AAC and WebM with Opus are common examples. Model downloads require an internet connection the first time and may need to be repeated if the browser clears its cache. Drafts store subtitle text and timing in local storage. Media used for playback stays in memory for the session.
 

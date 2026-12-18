@@ -41,7 +41,7 @@ export function buildFixedWindows(totalSamples: number, windowSec = 28, sampleRa
   return windows;
 }
 
-function packWindows(spans: [number, number][], totalSamples: number) {
+export function packWindows(spans: [number, number][], totalSamples: number) {
   const padded: [number, number][] = spans.map(([start, end]) => [
     Math.max(0, start - PAD_SAMPLES),
     Math.min(totalSamples, end + PAD_SAMPLES),

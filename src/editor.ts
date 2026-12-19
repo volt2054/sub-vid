@@ -27,6 +27,7 @@ const captionOverlay = document.querySelector<HTMLDivElement>("#caption-overlay"
 const captionPrimary = document.querySelector<HTMLParagraphElement>("#caption-primary")!;
 const captionSecondary = document.querySelector<HTMLParagraphElement>("#caption-secondary")!;
 const editorStatus = document.querySelector<HTMLParagraphElement>("#editor-status")!;
+const redoButton = document.querySelector<HTMLButtonElement>("#redo-edit")!;
 const undoButton = document.querySelector<HTMLButtonElement>("#undo-edit")!;
 const speakerFrom = document.querySelector<HTMLSelectElement>("#speaker-from")!;
 const speakerTo = document.querySelector<HTMLInputElement>("#speaker-to")!;
@@ -57,6 +58,8 @@ export function setupEditor(
   let mediaUrl: string | undefined;
   let activePlayer: HTMLMediaElement | undefined;
   let translatedLines: string[] = [];
+  let redoStack: Cue[][] = [];
+  let editingField: EventTarget | null = null;
   let undoStack: Cue[][] = [];
 
   function clearActiveRows() {
@@ -152,10 +155,13 @@ export function setupEditor(
 
   function updateUndoButton() {
     undoButton.disabled = undoStack.length === 0;
+    redoButton.disabled = redoStack.length === 0;
   }
 
   function pushUndo() {
     if(!active) return;
+    editingField = null;
+    redoStack = [];
     undoStack.push(structuredClone(active.cues));
     if(undoStack.length > maxUndoEntries) undoStack.shift();
     updateUndoButton();
@@ -228,7 +234,7 @@ export function setupEditor(
     });
     row.querySelector(".cue-split")!.addEventListener("click", () => {
       const element = text.closest<HTMLElement>(".cue");
-      if(!element || !active) return;
+      if(!element || !active || cueList.querySelector('[aria-invalid="true"]')) return;
       const index = Array.from(cueList.children).indexOf(element);
       const cue = active.cues[index];
       if(!cue) return;
@@ -243,7 +249,7 @@ export function setupEditor(
     });
     row.querySelector(".cue-merge")!.addEventListener("click", () => {
       const element = text.closest<HTMLElement>(".cue");
-      if(!element || !active) return;
+      if(!element || !active || cueList.querySelector('[aria-invalid="true"]')) return;
       const index = Array.from(cueList.children).indexOf(element);
       const next = mergeCueWithNext(active.cues, index);
       if(next.length === active.cues.length) return;
@@ -251,7 +257,7 @@ export function setupEditor(
       applyStructuredCues(next, "Merged subtitle");
     });
     row.querySelector(".cue-remove")!.addEventListener("click", () => {
-      pushUndo();
+      if(!cueList.querySelector('[aria-invalid="true"]')) pushUndo();
       text.closest(".cue")?.remove();
       updateCues();
       refreshSpeakers();
@@ -284,16 +290,21 @@ export function setupEditor(
     }
   }
 
-  function undoEdit() {
-    const previous = undoStack.pop();
-    updateUndoButton();
+  function undoEdit(redo = false) {
+    const previous = (redo ? redoStack : undoStack).pop();
     if(!previous || !active) return;
-    applyStructuredCues(previous, "Undid the last edit");
+    editingField = null;
+    const history = redo ? undoStack : redoStack;
+    history.push(structuredClone(active.cues));
+    updateUndoButton();
+    applyStructuredCues(previous, redo ? "Redid the last edit" : "Undid the last edit");
   }
 
   function showDraft(draft: Draft, source?: File) {
     active = draft;
     translatedLines = [];
+    editingField = null;
+    redoStack = [];
     undoStack = [];
     updateUndoButton();
     editor.hidden = false;
@@ -318,6 +329,8 @@ export function setupEditor(
   function clear() {
     active = undefined;
     translatedLines = [];
+    editingField = null;
+    redoStack = [];
     undoStack = [];
     updateUndoButton();
     editor.hidden = true;
@@ -363,7 +376,16 @@ export function setupEditor(
   });
 
   playbackFile.addEventListener("change", () => setPlayback(playbackFile.files?.[0]));
-  cueList.addEventListener("input", updateCues);
+  cueList.addEventListener("focusout", () => {
+    editingField = null;
+  });
+  cueList.addEventListener("input", event => {
+    if(editingField !== event.target && !cueList.querySelector('[aria-invalid="true"]')) {
+      pushUndo();
+      editingField = event.target;
+    }
+    updateCues();
+  });
   draftName.addEventListener("change", updateCues);
   document.querySelector("#add-cue")!.addEventListener("click", () => {
     if(!active) return;
@@ -389,19 +411,21 @@ export function setupEditor(
     onEdit([], "", true, "en");
   });
 
-  undoButton.addEventListener("click", undoEdit);
+  undoButton.addEventListener("click", () => undoEdit());
+  redoButton.addEventListener("click", () => undoEdit(true));
   document.addEventListener("keydown", event => {
-    if(!((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "z")) return;
+    if(!((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z")) return;
     const target = event.target;
     if(!(target instanceof Node) || !editor.contains(target)) return;
     if(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
-    if(!undoStack.length) return;
+    if(editor.inert) return;
+    if(!(event.shiftKey ? redoStack : undoStack).length) return;
     event.preventDefault();
-    undoEdit();
+    undoEdit(event.shiftKey);
   });
 
   renameSpeakerButton.addEventListener("click", () => {
-    if(!active) return;
+    if(!active || cueList.querySelector('[aria-invalid="true"]')) return;
     const {cues, count} = renameSpeaker(active.cues, speakerFrom.value, speakerTo.value);
     if(!count) {
       editorStatus.textContent = "No subtitles use that speaker.";
@@ -413,10 +437,14 @@ export function setupEditor(
   });
 
   replaceAllButton.addEventListener("click", () => {
-    if(!active) return;
+    if(!active || cueList.querySelector('[aria-invalid="true"]')) return;
     const {cues, count} = replaceCueText(active.cues, findText.value, replaceText.value);
     if(!count) {
       editorStatus.textContent = "Nothing matched that text.";
+      return;
+    }
+    if(!cues.every(validCue)) {
+      editorStatus.textContent = "The replacement would leave a subtitle empty.";
       return;
     }
     pushUndo();

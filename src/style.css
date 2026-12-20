@@ -446,6 +446,12 @@ h2 {
   min-width: 0;
 }
 
+.cue-lines {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+
 .cue-times {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -487,6 +493,7 @@ h2 {
     grid-template-columns: 1fr;
   }
 
+  .cue-lines,
   .cue-times {
     grid-template-columns: 1fr;
   }

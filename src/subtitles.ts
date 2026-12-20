@@ -1,6 +1,6 @@
 import type { DiarizationSegment } from "diarization-js";
 
-export type Cue = {startMs: number; endMs: number; text: string; speaker?: string};
+export type Cue = {startMs: number; endMs: number; text: string; speaker?: string; translation?: string};
 export type SubtitleFormat = "srt" | "vtt" | "txt";
 export type SpeechLanguage = "en" | "zh";
 
@@ -151,7 +151,7 @@ export function splitCue(cues: Cue[], index: number, splitAtMs?: number): Cue[] 
   return [
     ...cues.slice(0, index),
     {...cue, endMs: cutMs, text: first},
-    {...cue, startMs: cutMs, text: second},
+    {...cue, startMs: cutMs, text: second, translation: undefined},
     ...cues.slice(index + 1),
   ];
 }
@@ -164,6 +164,7 @@ export function mergeCueWithNext(cues: Cue[], index: number): Cue[] {
     startMs: first.startMs,
     endMs: Math.max(first.endMs, second.endMs),
     text: [first.text.trim(), second.text.trim()].filter(Boolean).join(" "),
+    translation: [first.translation, second.translation].filter(Boolean).join(" ") || undefined,
     speaker: first.speaker || second.speaker || undefined,
   };
   return [...cues.slice(0, index), merged, ...cues.slice(index + 2)];

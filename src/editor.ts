@@ -57,7 +57,6 @@ export function setupEditor(
   let active: Draft | undefined;
   let mediaUrl: string | undefined;
   let activePlayer: HTMLMediaElement | undefined;
-  let translatedLines: string[] = [];
   let redoStack: Cue[][] = [];
   let editingField: EventTarget | null = null;
   let undoStack: Cue[][] = [];
@@ -84,7 +83,7 @@ export function setupEditor(
     }
     const cue = active.cues[activeIndex];
     captionPrimary.textContent = cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text;
-    const translated = translatedLines[activeIndex]?.trim();
+    const translated = cue.translation?.trim();
     if(translated) {
       captionSecondary.textContent = translated;
       captionSecondary.hidden = false;
@@ -192,7 +191,8 @@ export function setupEditor(
       const end = row.querySelector<HTMLInputElement>(".cue-end")!;
       const text = row.querySelector<HTMLTextAreaElement>(".cue-text")!;
       const speaker = row.querySelector<HTMLInputElement>(".cue-speaker")!.value.trim();
-      const cue = {startMs: parseCueTime(start.value), endMs: parseCueTime(end.value), text: text.value, speaker};
+      const translation = row.querySelector<HTMLTextAreaElement>(".cue-translation")!.value;
+      const cue = {startMs: parseCueTime(start.value), endMs: parseCueTime(end.value), text: text.value, speaker, translation};
       start.setAttribute("aria-invalid", String(!Number.isSafeInteger(cue.startMs) || cue.startMs < 0));
       end.setAttribute("aria-invalid", String(!Number.isSafeInteger(cue.endMs) || cue.endMs <= cue.startMs));
       text.setAttribute("aria-invalid", String(!cue.text.trim()));
@@ -222,6 +222,7 @@ export function setupEditor(
     setSpeakerColor(row.querySelector<HTMLElement>(".cue")!, cue.speaker ?? "");
     const text = row.querySelector<HTMLTextAreaElement>(".cue-text")!;
     text.value = cue.text;
+    row.querySelector<HTMLTextAreaElement>(".cue-translation")!.value = cue.translation ?? "";
     const play = row.querySelector<HTMLButtonElement>(".cue-play")!;
     play.disabled = !activePlayer;
     play.addEventListener("click", () => {
@@ -302,7 +303,6 @@ export function setupEditor(
 
   function showDraft(draft: Draft, source?: File) {
     active = draft;
-    translatedLines = [];
     editingField = null;
     redoStack = [];
     undoStack = [];
@@ -328,7 +328,6 @@ export function setupEditor(
 
   function clear() {
     active = undefined;
-    translatedLines = [];
     editingField = null;
     redoStack = [];
     undoStack = [];
@@ -469,8 +468,9 @@ export function setupEditor(
     clear,
     createDraft,
     setTranslation(lines: string[]) {
-      translatedLines = lines;
-      syncCaption();
+      if(!active || active.cues.length !== lines.length) return;
+      pushUndo();
+      applyStructuredCues(active.cues.map((cue, index) => ({...cue, translation: lines[index]})), "Translated subtitles");
     },
     setBusy(busy: boolean) {
       draftSelect.disabled = busy;

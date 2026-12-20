@@ -81,7 +81,6 @@ if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButto
     translationStatus.textContent = "";
     translationResult.textContent = "";
     translateButton.disabled = false;
-    editor.setTranslation([]);
   };
 
   const updateExport = () => {
@@ -112,6 +111,15 @@ if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButto
     copyButton.disabled = !plainText;
     timestampsButton.disabled = !plainText;
     if(cues.length) updateExport();
+    if(cues.some(cue => cue.translation?.trim())) {
+      translationPanel.hidden = false;
+      const translated = cues.map(cue => ({...cue, text: cue.translation?.trim() || cue.text}));
+      translationResult.textContent = translated.map(cue => cue.text).join("\n");
+      setDownload(downloadTranslation, translated, `${filename}.${cueLanguage === "en" ? "zh" : "en"}`);
+      if(cues.some(cue => !cue.translation?.trim())) {
+        translationStatus.textContent = "Missing translations use the original text.";
+      }
+    }
   }, selectedLanguage);
 
   exportFormat.addEventListener("change", updateExport);
@@ -384,6 +392,7 @@ if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButto
   });
 
   translateButton.addEventListener("click", async () => {
+    if(cues.some(cue => cue.translation?.trim()) && !window.confirm("Replace the current translations?")) return;
     translateButton.disabled = true;
     const job = new AbortController();
     activeJob = job;
@@ -396,11 +405,8 @@ if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButto
       if(message.type !== "translation" || message.segments.length !== cues.length) {
         throw new Error("Expected one translation per subtitle");
       }
-      const translated = cues.map((cue, index) => ({...cue, text: message.segments[index]}));
-      translationResult.textContent = message.segments.join("\n");
-      setDownload(downloadTranslation, translated, `${filename}.${cueLanguage === "en" ? "zh" : "en"}`);
       editor.setTranslation(message.segments);
-      translationStatus.textContent = "Translation complete";
+      if(!translationStatus.textContent) translationStatus.textContent = "Translation complete";
     } catch (error) {
       translationStatus.textContent = job.signal.aborted ? "Translation cancelled" : "Couldn't translate the subtitles. Try again.";
       translateButton.disabled = false;

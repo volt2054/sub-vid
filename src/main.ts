@@ -18,6 +18,7 @@ const translateButton = document.querySelector<HTMLButtonElement>("#translate-bu
 const translationPanel = document.querySelector<HTMLElement>("#translation");
 const translationStatus = document.querySelector<HTMLParagraphElement>("#translation-status");
 const translationResult = document.querySelector<HTMLParagraphElement>("#translation-result");
+const downloadBilingual = document.querySelector<HTMLAnchorElement>("#download-bilingual")!;
 const downloadTranslation = document.querySelector<HTMLAnchorElement>("#download-translation");
 const exportFormat = document.querySelector<HTMLSelectElement>("#export-format");
 const workProgress = document.querySelector<HTMLProgressElement>("#work-progress");
@@ -43,10 +44,10 @@ function clearDownload(link: HTMLAnchorElement) {
   link.hidden = true;
 }
 
-function setDownload(link: HTMLAnchorElement, cues: Cue[], filename: string, format: SubtitleFormat = "srt") {
+function setDownload(link: HTMLAnchorElement, cues: Cue[], filename: string, format: SubtitleFormat = "srt", bilingual = false) {
   clearDownload(link);
   const mime = {srt: "application/x-subrip", vtt: "text/vtt", txt: "text/plain"};
-  link.href = URL.createObjectURL(new Blob([writeSubtitles(cues, format)], {type: `${mime[format]};charset=utf-8`}));
+  link.href = URL.createObjectURL(new Blob([writeSubtitles(cues, format, bilingual)], {type: `${mime[format]};charset=utf-8`}));
   link.download = `${filename}.${format}`;
   link.hidden = false;
 }
@@ -77,6 +78,7 @@ if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButto
 
   const clearTranslation = () => {
     clearDownload(downloadTranslation);
+    clearDownload(downloadBilingual);
     translationPanel.hidden = true;
     translationStatus.textContent = "";
     translationResult.textContent = "";
@@ -116,6 +118,7 @@ if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButto
       const translated = cues.map(cue => ({...cue, text: cue.translation?.trim() || cue.text}));
       translationResult.textContent = translated.map(cue => cue.text).join("\n");
       setDownload(downloadTranslation, translated, `${filename}.${cueLanguage === "en" ? "zh" : "en"}`);
+      setDownload(downloadBilingual, cues, `${filename}.bilingual`, "srt", true);
       if(cues.some(cue => !cue.translation?.trim())) {
         translationStatus.textContent = "Missing translations use the original text.";
       }

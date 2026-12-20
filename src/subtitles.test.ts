@@ -287,3 +287,9 @@ describe("mergeCueWithNext", () => {
     expect(result[1]).not.toBe(cues[1]);
   });
 });
+
+it("exports a translation on a second line only for bilingual subtitles", () => {
+  const cues = [{...cue(0, 1000, "Hello", "A"), translation: "你好"}];
+  expect(writeSubtitles(cues, "srt", true)).toContain("A: Hello\n你好\n");
+  expect(writeSubtitles(cues, "srt")).not.toContain("你好");
+});

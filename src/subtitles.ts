@@ -46,13 +46,14 @@ export function readSubtitles(contents: string) {
   return cues;
 }
 
-export function writeSubtitles(cues: Cue[], format: SubtitleFormat) {
-  const blocks = cues.map(({startMs, endMs, text, speaker}, index) => {
+export function writeSubtitles(cues: Cue[], format: SubtitleFormat, bilingual = false) {
+  const blocks = cues.map(({startMs, endMs, text, speaker, translation}, index) => {
     const caption = speaker ? `${speaker}: ${text}` : text;
     if(format === "txt") return caption;
     const separator = format === "vtt" ? "." : ",";
     const timing = `${formatCueTime(startMs, separator)} --> ${formatCueTime(endMs, separator)}`;
-    const line = caption.trim().replace(/\s+/g, " ");
+    let line = caption.trim().replace(/\s+/g, " ");
+    if(bilingual && translation?.trim()) line += "\n" + translation.trim().replace(/\s+/g, " ");
     if(format === "vtt") {
       return `${timing}\n${line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}`;
     }

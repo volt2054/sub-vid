@@ -1,6 +1,7 @@
 import type { DiarizationSegment } from "diarization-js";
 import { describe, expect, it } from "vitest";
 import {
+  checkCues,
   formatCueTime,
   mergeCueWithNext,
   parseCueTime,
@@ -292,4 +293,12 @@ it("exports a translation on a second line only for bilingual subtitles", () => 
   const cues = [{...cue(0, 1000, "Hello", "A"), translation: "你好"}];
   expect(writeSubtitles(cues, "srt", true)).toContain("A: Hello\n你好\n");
   expect(writeSubtitles(cues, "srt")).not.toContain("你好");
+});
+
+it("checks short and fast cues against the latest end time", () => {
+  const issues = checkCues([cue(0, 3000, "One"), cue(1000, 1200, "Hello"), cue(2000, 3000, "Two")]);
+  expect(issues).toEqual([
+    {index: 1, message: "Overlap or out of order · Under 0.5 s · Over 20 characters/s"},
+    {index: 2, message: "Overlap or out of order"},
+  ]);
 });

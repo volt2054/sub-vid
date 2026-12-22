@@ -452,6 +452,10 @@ h2 {
   gap: .5rem;
 }
 
+#cue-checks button {
+  margin: .25rem;
+}
+
 .cue-times {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

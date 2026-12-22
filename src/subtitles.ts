@@ -24,6 +24,22 @@ export function validCue(cue: Cue) {
     Number.isSafeInteger(cue.endMs) && cue.endMs > cue.startMs && Boolean(cue.text.trim());
 }
 
+export function checkCues(cues: Cue[]) {
+  let previousEnd = 0;
+  const issues: {index: number; message: string}[] = [];
+  cues.forEach((cue, index) => {
+    if(!validCue(cue)) return;
+    const messages = [];
+    const duration = cue.endMs - cue.startMs;
+    if(cue.startMs < previousEnd) messages.push("Overlap or out of order");
+    previousEnd = Math.max(previousEnd, cue.endMs);
+    if(duration < 500) messages.push("Under 0.5 s");
+    if(Array.from(cue.text.trim()).length * 1000 > duration * 20) messages.push("Over 20 characters/s");
+    if(messages.length) issues.push({index, message: messages.join(" · ")});
+  });
+  return issues;
+}
+
 export function readSubtitles(contents: string) {
   const source = contents.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
   const isVtt = /^WEBVTT(\s|$)/.test(source);

@@ -469,6 +469,10 @@ h2 {
   margin-top: .5rem;
 }
 
+#editor .cue-select {
+  width: auto;
+}
+
 .cue-actions button:disabled {
   background: #f5f3f8;
   color: var(--muted);

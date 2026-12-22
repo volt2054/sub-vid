@@ -1,13 +1,13 @@
 import { readDrafts, writeDrafts } from "./drafts";
 import type { Draft } from "./drafts";
 import {
+  checkCues,
   formatCueTime,
   mergeCueWithNext,
   parseCueTime,
   readSubtitles,
   renameSpeaker,
   replaceCueText,
-  shiftCueTimes,
   splitCue,
   validCue,
 } from "./subtitles";
@@ -27,6 +27,7 @@ const captionOverlay = document.querySelector<HTMLDivElement>("#caption-overlay"
 const captionPrimary = document.querySelector<HTMLParagraphElement>("#caption-primary")!;
 const captionSecondary = document.querySelector<HTMLParagraphElement>("#caption-secondary")!;
 const editorStatus = document.querySelector<HTMLParagraphElement>("#editor-status")!;
+const checks = document.querySelector<HTMLDivElement>("#cue-checks")!;
 const redoButton = document.querySelector<HTMLButtonElement>("#redo-edit")!;
 const undoButton = document.querySelector<HTMLButtonElement>("#undo-edit")!;
 const speakerFrom = document.querySelector<HTMLSelectElement>("#speaker-from")!;
@@ -186,6 +187,7 @@ export function setupEditor(
 
   function updateCues() {
     if(!active) return;
+    checks.hidden = true;
     const cues = Array.from(cueList.querySelectorAll<HTMLElement>(".cue"), row => {
       const start = row.querySelector<HTMLInputElement>(".cue-start")!;
       const end = row.querySelector<HTMLInputElement>(".cue-end")!;
@@ -269,6 +271,7 @@ export function setupEditor(
   }
 
   function renderCues(cues: Cue[]) {
+    checks.hidden = true;
     cueList.replaceChildren();
     for(const cue of cues) addRow(cue);
     refreshSpeakers();
@@ -309,6 +312,7 @@ export function setupEditor(
     updateUndoButton();
     editor.hidden = false;
     draftName.value = draft.name;
+    checks.hidden = true;
     cueList.replaceChildren();
     setPlayback(source);
     for(const cue of draft.cues) addRow(cue);
@@ -334,6 +338,7 @@ export function setupEditor(
     updateUndoButton();
     editor.hidden = true;
     editor.open = false;
+    checks.hidden = true;
     cueList.replaceChildren();
     playbackFile.value = "";
     setPlayback();
@@ -379,6 +384,7 @@ export function setupEditor(
     editingField = null;
   });
   cueList.addEventListener("input", event => {
+    if(event.target instanceof HTMLInputElement && event.target.type === "checkbox") return;
     if(editingField !== event.target && !cueList.querySelector('[aria-invalid="true"]')) {
       pushUndo();
       editingField = event.target;
@@ -423,6 +429,22 @@ export function setupEditor(
     undoEdit(event.shiftKey);
   });
 
+  document.querySelector("#check-cues")!.addEventListener("click", () => {
+    if(!active || cueList.querySelector('[aria-invalid="true"]')) return;
+    checks.replaceChildren();
+    checks.hidden = false;
+    for(const {index, message} of checkCues(active.cues)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `${index + 1} · ${message}`;
+      button.addEventListener("click", () => {
+        cueList.children[index].querySelector<HTMLTextAreaElement>(".cue-text")?.focus();
+      });
+      checks.append(button);
+    }
+    if(!checks.children.length) checks.textContent = "No timing or reading speed issues found.";
+  });
+
   renameSpeakerButton.addEventListener("click", () => {
     if(!active || cueList.querySelector('[aria-invalid="true"]')) return;
     const {cues, count} = renameSpeaker(active.cues, speakerFrom.value, speakerTo.value);
@@ -451,14 +473,27 @@ export function setupEditor(
   });
 
   applyShiftButton.addEventListener("click", () => {
-    if(!active) return;
-    const delta = Number.parseInt(shiftMs.value, 10);
-    if(!Number.isFinite(delta) || delta === 0) {
+    if(!active || cueList.querySelector('[aria-invalid="true"]')) return;
+    const delta = Number(shiftMs.value);
+    if(!Number.isSafeInteger(delta) || delta === 0) {
       editorStatus.textContent = "Enter a timing shift other than 0 ms.";
       return;
     }
+    const selected = Array.from(cueList.querySelectorAll<HTMLInputElement>(".cue-select"), box => box.checked);
+    const all = !selected.includes(true);
+    const next = active.cues.map((cue, index) => {
+      if(!all && !selected[index]) return cue;
+      return {...cue, startMs: cue.startMs + delta, endMs: cue.endMs + delta};
+    });
+    if(!next.every(validCue)) {
+      editorStatus.textContent = "The shift would put a subtitle outside the supported time range.";
+      return;
+    }
     pushUndo();
-    applyStructuredCues(shiftCueTimes(active.cues, delta), `Shifted timing by ${delta > 0 ? "+" : ""}${delta} ms`);
+    applyStructuredCues(next, `Shifted timing by ${delta > 0 ? "+" : ""}${delta} ms`);
+    cueList.querySelectorAll<HTMLInputElement>(".cue-select").forEach((box, index) => {
+      box.checked = selected[index];
+    });
   });
 
   refreshDrafts();

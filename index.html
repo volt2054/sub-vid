@@ -114,7 +114,7 @@
               </div>
               <div class="tool-row">
                 <input id="shift-ms" type="number" step="100" value="0" aria-label="Shift timing in milliseconds" />
-                <button id="apply-shift" type="button">Shift timing (ms)</button>
+                <button id="apply-shift" type="button">Shift selected or all (ms)</button>
               </div>
             </details>
             <p id="editor-status" role="status"></p>
@@ -148,6 +148,7 @@
           <label>Translation <textarea class="cue-translation" rows="2"></textarea></label>
         </div>
         <div class="cue-actions">
+          <label><input class="cue-select" type="checkbox" /> Select</label>
           <button class="cue-play" type="button">Play from here</button>
           <button class="cue-split" type="button">Split</button>
           <button class="cue-merge" type="button">Merge next</button>

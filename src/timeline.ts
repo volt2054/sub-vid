@@ -18,6 +18,8 @@ export function waveformPeaks(samples: Float32Array) {
 export function setupTimeline() {
   const canvas = document.querySelector<HTMLCanvasElement>("#timeline")!;
   const context = canvas.getContext("2d")!;
+  const zoom = document.querySelector<HTMLSelectElement>("#timeline-zoom")!;
+  const pan = document.querySelector<HTMLInputElement>("#timeline-pan")!;
   const time = document.querySelector<HTMLOutputElement>("#timeline-time")!;
   const status = document.querySelector<HTMLSpanElement>("#timeline-status")!;
   let player: HTMLMediaElement | undefined;
@@ -27,8 +29,8 @@ export function setupTimeline() {
   let duration = 0;
   let generation = 0;
 
-  const span = () => duration;
-  const offset = () => 0;
+  const span = () => duration / Number(zoom.value);
+  const offset = () => Number(pan.value);
   const position = (ms: number) => (ms - offset()) * canvas.clientWidth / span();
   const playhead = () => Math.round((player?.currentTime ?? 0) * 1000);
 
@@ -60,14 +62,19 @@ export function setupTimeline() {
     time.value = `${formatCueTime(Math.round(offset()))} – ${formatCueTime(Math.round(offset() + span()))}`;
   }
 
-  function refresh() {
+  function refresh(center = offset() + span() / 2) {
     const mediaMs = Math.round((player?.duration ?? 0) * 1000);
     duration = Number.isFinite(mediaMs) && mediaMs > 0 ? mediaMs : audioDuration;
     for(const cue of cues) if(validCue(cue)) duration = Math.max(duration, cue.endMs);
     canvas.parentElement!.hidden = !duration;
+    pan.max = String(Math.max(0, Math.round(duration - span())));
+    pan.disabled = zoom.value === "1";
+    pan.value = String(Math.round(center - span() / 2));
     draw();
   }
 
+  zoom.addEventListener("change", () => refresh(player ? playhead() : offset()));
+  pan.addEventListener("input", draw);
   new ResizeObserver(draw).observe(canvas);
 
   function seek(x: number) {
@@ -96,6 +103,7 @@ export function setupTimeline() {
       player = media;
       peaks = existingPeaks;
       audioDuration = 0;
+      zoom.value = "1";
       status.textContent = "";
       refresh();
       if(!file || existingPeaks) return;
@@ -116,7 +124,8 @@ export function setupTimeline() {
     sync() {
       if(!player) return;
       if(Number.isFinite(player.duration) && Math.round(player.duration * 1000) > duration) refresh();
-      draw();
+      if((playhead() < offset() || playhead() > offset() + span())) refresh(playhead());
+      else draw();
     },
   };
 }

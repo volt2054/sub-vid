@@ -95,10 +95,20 @@
             </div>
             <div class="timeline" hidden>
               <div class="timeline-tools">
+                <select id="timeline-zoom" aria-label="Timeline zoom">
+                  <option value="1">Fit</option>
+                  <option value="2">2×</option>
+                  <option value="4">4×</option>
+                  <option value="8">8×</option>
+                  <option value="16">16×</option>
+                  <option value="32">32×</option>
+                  <option value="64">64×</option>
+                </select>
                 <output id="timeline-time"></output>
                 <span id="timeline-status" role="status"></span>
               </div>
               <canvas id="timeline" aria-label="Waveform and subtitle timeline"></canvas>
+              <input id="timeline-pan" type="range" min="0" max="0" aria-label="Scroll timeline" disabled />
             </div>
             <details class="editor-tools">
               <summary>Cue tools</summary>

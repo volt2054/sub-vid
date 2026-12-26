@@ -333,12 +333,22 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
+#editor #timeline-zoom {
+  width: auto;
+}
+
 #timeline {
   display: block;
   width: 100%;
   height: 94px;
   touch-action: none;
   cursor: crosshair;
+}
+
+#editor #timeline-pan {
+  padding: 0;
+  margin: .25rem 0 0;
+  accent-color: var(--accent);
 }
 
 .editor-tools {

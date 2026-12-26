@@ -1,5 +1,6 @@
 import './style.css'
 import { strToU8, zipSync } from "fflate";
+import { waveformPeaks } from "./timeline";
 import { setupEditor } from "./editor";
 import { speakerForCue, writeSubtitles } from "./subtitles";
 import type { Cue, SpeechLanguage, SubtitleFormat } from "./subtitles";
@@ -237,6 +238,7 @@ if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButto
 
       let rendered = await offlineContext.startRendering();
       let samples = rendered.getChannelData(0);
+      const peaks = waveformPeaks(samples);
 
       errorMessage = "Couldn't transcribe this file. Try again.";
       const durationMs = Math.round(audio.duration * 1_000);
@@ -305,7 +307,7 @@ if(audioInput && audioStatus && transcriptResult && transcriptPanel && copyButto
       }
 
       if(cues.length) {
-        editor.createDraft(cues, filename, language, file);
+        editor.createDraft(cues, filename, language, file, peaks);
         exportFormat.hidden = false;
         updateExport();
       }

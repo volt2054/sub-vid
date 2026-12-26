@@ -1,3 +1,4 @@
+import { setupTimeline } from "./timeline";
 import { readDrafts, writeDrafts } from "./drafts";
 import type { Draft } from "./drafts";
 import {
@@ -62,6 +63,8 @@ export function setupEditor(
   let editingField: EventTarget | null = null;
   let undoStack: Cue[][] = [];
 
+  const timeline = setupTimeline();
+
   function clearActiveRows() {
     cueList.querySelectorAll<HTMLElement>(".cue").forEach(row => row.removeAttribute("data-active"));
   }
@@ -95,7 +98,7 @@ export function setupEditor(
     captionOverlay.hidden = false;
   }
 
-  function setPlayback(file?: File) {
+  function setPlayback(file?: File, peaks?: Float32Array) {
     for(const element of [videoPlayer, audioPlayer]) {
       element.pause();
       element.removeAttribute("src");
@@ -116,6 +119,7 @@ export function setupEditor(
     clearActiveRows();
 
     if(!file) {
+      timeline.setMedia();
       cueList.querySelectorAll<HTMLButtonElement>(".cue-play").forEach(button => {
         button.disabled = true;
       });
@@ -130,6 +134,7 @@ export function setupEditor(
     mediaPreview.hidden = false;
     chosen.hidden = false;
     activePlayer = chosen;
+    timeline.setMedia(chosen, file, peaks);
     cueList.querySelectorAll<HTMLButtonElement>(".cue-play").forEach(button => {
       button.disabled = false;
     });
@@ -205,6 +210,7 @@ export function setupEditor(
     const valid = cues.every(validCue);
     if(valid) {
       active.cues = cues;
+      timeline.setCues(cues);
       active.name = draftName.value.trim() || "Untitled subtitles";
       saveDraft();
       refreshSpeakers();
@@ -284,6 +290,7 @@ export function setupEditor(
     const valid = nextCues.every(validCue);
     if(valid) {
       active.cues = nextCues;
+      timeline.setCues(nextCues);
       active.name = draftName.value.trim() || "Untitled subtitles";
       saveDraft();
       onEdit(nextCues, active.name, true, active.language ?? "en");
@@ -304,7 +311,7 @@ export function setupEditor(
     applyStructuredCues(previous, redo ? "Redid the last edit" : "Undid the last edit");
   }
 
-  function showDraft(draft: Draft, source?: File) {
+  function showDraft(draft: Draft, source?: File, peaks?: Float32Array) {
     active = draft;
     editingField = null;
     redoStack = [];
@@ -314,7 +321,8 @@ export function setupEditor(
     draftName.value = draft.name;
     checks.hidden = true;
     cueList.replaceChildren();
-    setPlayback(source);
+    timeline.setCues(draft.cues);
+    setPlayback(source, peaks);
     for(const cue of draft.cues) addRow(cue);
     refreshSpeakers();
     refreshMergeButtons();
@@ -323,10 +331,10 @@ export function setupEditor(
     return draft;
   }
 
-  function createDraft(cues: Cue[], name: string, language: SpeechLanguage, source?: File) {
+  function createDraft(cues: Cue[], name: string, language: SpeechLanguage, source?: File, peaks?: Float32Array) {
     const draft = {id: crypto.randomUUID(), name, language, cues: structuredClone(cues)};
     drafts.unshift(draft);
-    showDraft(draft, source);
+    showDraft(draft, source, peaks);
     saveDraft();
   }
 
@@ -341,15 +349,17 @@ export function setupEditor(
     checks.hidden = true;
     cueList.replaceChildren();
     playbackFile.value = "";
+    timeline.setCues([]);
     setPlayback();
     refreshSpeakers();
     refreshDrafts();
   }
 
   for(const element of [videoPlayer, audioPlayer]) {
-    for(const eventName of ["timeupdate", "seeked", "ended"]) {
+    for(const eventName of ["timeupdate", "seeked", "ended", "loadedmetadata"]) {
       element.addEventListener(eventName, () => {
         if(element !== activePlayer) return;
+        timeline.sync();
         syncCaption();
       });
     }

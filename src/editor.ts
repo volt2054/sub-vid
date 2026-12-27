@@ -63,7 +63,13 @@ export function setupEditor(
   let editingField: EventTarget | null = null;
   let undoStack: Cue[][] = [];
 
-  const timeline = setupTimeline();
+  const timeline = setupTimeline((index, cue) => {
+    if(!active || cueList.querySelector('[aria-invalid="true"]')) return;
+    pushUndo();
+    const next = active.cues.slice();
+    next[index] = cue;
+    applyStructuredCues(next, "Updated subtitle timing");
+  });
 
   function clearActiveRows() {
     cueList.querySelectorAll<HTMLElement>(".cue").forEach(row => row.removeAttribute("data-active"));

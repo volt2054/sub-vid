@@ -342,7 +342,7 @@ h2 {
   width: 100%;
   height: 94px;
   touch-action: none;
-  cursor: crosshair;
+  cursor: grab;
 }
 
 #editor #timeline-pan {

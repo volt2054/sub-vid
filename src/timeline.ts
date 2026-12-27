@@ -15,7 +15,28 @@ export function waveformPeaks(samples: Float32Array) {
   return peaks;
 }
 
-export function setupTimeline() {
+type Drag = {
+  index: number;
+  cue: Cue;
+  edge: "start" | "end" | "move";
+  x: number;
+  preview: Cue;
+};
+
+export function dragCue(cue: Cue, edge: Drag["edge"], delta: number, duration: number) {
+  const length = cue.endMs - cue.startMs;
+  const minimum = Math.min(100, length);
+  let {startMs, endMs} = cue;
+  if(edge === "start") startMs = Math.max(0, Math.min(endMs - minimum, startMs + delta));
+  if(edge === "end") endMs = Math.min(duration, Math.max(startMs + minimum, endMs + delta));
+  if(edge === "move") {
+    startMs = Math.max(0, Math.min(duration - length, startMs + delta));
+    endMs = startMs + length;
+  }
+  return {...cue, startMs, endMs};
+}
+
+export function setupTimeline(onMove: (index: number, cue: Cue) => void) {
   const canvas = document.querySelector<HTMLCanvasElement>("#timeline")!;
   const context = canvas.getContext("2d")!;
   const zoom = document.querySelector<HTMLSelectElement>("#timeline-zoom")!;
@@ -27,6 +48,8 @@ export function setupTimeline() {
   let audioDuration = 0;
   let cues: Cue[] = [];
   let duration = 0;
+  let selected = -1;
+  let drag: Drag | undefined;
   let generation = 0;
 
   const span = () => duration / Number(zoom.value);
@@ -55,11 +78,37 @@ export function setupTimeline() {
         context.fillRect(x, 29 - height / 2, 1, height);
       }
     }
+    context.font = "12px system-ui";
+    context.textBaseline = "middle";
+    cues.forEach((original, index) => {
+      const cue = drag?.index === index ? drag.preview : original;
+      if(!validCue(cue) || cue.endMs < offset() || cue.startMs > offset() + span()) return;
+      const left = position(cue.startMs);
+      const right = position(cue.endMs);
+      context.fillStyle = selected === index ? "#4930ad" : "#ded8f6";
+      context.fillRect(left, 60, Math.max(2, right - left - 1), 30);
+      context.fillStyle = selected === index ? "#fff" : "#33265e";
+      if(right - left > 18) {
+        context.save();
+        context.beginPath();
+        context.rect(left + 6, 60, right - left - 12, 30);
+        context.clip();
+        context.fillText(cue.text, left + 6, 75);
+        context.restore();
+      }
+      if(selected === index) {
+        context.fillRect(left, 65, 2, 20);
+        context.fillRect(right - 3, 65, 2, 20);
+      }
+    });
     if(player) {
       context.fillStyle = "#c02542";
       context.fillRect(position(playhead()), 0, 2, 94);
     }
-    time.value = `${formatCueTime(Math.round(offset()))} – ${formatCueTime(Math.round(offset() + span()))}`;
+    const preview = drag?.preview;
+    time.value = preview
+      ? `${formatCueTime(preview.startMs)} – ${formatCueTime(preview.endMs)}`
+      : `${formatCueTime(Math.round(offset()))} – ${formatCueTime(Math.round(offset() + span()))}`;
   }
 
   function refresh(center = offset() + span() / 2) {
@@ -86,16 +135,57 @@ export function setupTimeline() {
   canvas.addEventListener("pointerdown", event => {
     if(event.button !== 0 || !event.isPrimary) return;
     canvas.setPointerCapture(event.pointerId);
-    seek(event.offsetX);
+    const x = event.offsetX;
+    const index = event.offsetY >= 58 ? cues.findLastIndex(cue =>
+      validCue(cue) && x >= position(cue.startMs) - 2 && x <= position(cue.endMs) + 2
+    ) : -1;
+    if(index < 0) {
+      seek(x);
+      return;
+    }
+    selected = index;
+    const cue = cues[index];
+    const left = Math.abs(x - position(cue.startMs));
+    const right = Math.abs(x - position(cue.endMs));
+    const hitWidth = Math.min(7, (position(cue.endMs) - position(cue.startMs)) / 3);
+    const edge = left <= hitWidth ? "start" : right <= hitWidth ? "end" : "move";
+    drag = {index, cue, edge, x, preview: cue};
+    draw();
   });
 
   canvas.addEventListener("pointermove", event => {
-    if(canvas.hasPointerCapture(event.pointerId)) seek(event.offsetX);
+    if(!canvas.hasPointerCapture(event.pointerId)) return;
+    if(!drag) {
+      seek(event.offsetX);
+      return;
+    }
+    const {cue, edge, x} = drag;
+    const delta = Math.round((event.offsetX - x) * span() / canvas.clientWidth);
+    drag.preview = dragCue(cue, edge, delta, duration);
+    draw();
+  });
+
+  canvas.addEventListener("pointerup", event => {
+    if(!drag || !event.isPrimary) return;
+    const {index, cue, preview} = drag;
+    drag = undefined;
+    if(preview.startMs !== cue.startMs || preview.endMs !== cue.endMs) {
+      onMove(index, preview);
+    } else {
+      seek(event.offsetX);
+    }
+    draw();
+  });
+  canvas.addEventListener("lostpointercapture", () => {
+    drag = undefined;
+    draw();
   });
 
   return {
     setCues(next: Cue[]) {
       cues = next;
+      drag = undefined;
+      if(selected >= cues.length) selected = -1;
       refresh();
     },
     setMedia(media?: HTMLMediaElement, file?: File, existingPeaks?: Float32Array) {
@@ -103,6 +193,7 @@ export function setupTimeline() {
       player = media;
       peaks = existingPeaks;
       audioDuration = 0;
+      selected = -1;
       zoom.value = "1";
       status.textContent = "";
       refresh();
@@ -124,7 +215,7 @@ export function setupTimeline() {
     sync() {
       if(!player) return;
       if(Number.isFinite(player.duration) && Math.round(player.duration * 1000) > duration) refresh();
-      if((playhead() < offset() || playhead() > offset() + span())) refresh(playhead());
+      if(!drag && (playhead() < offset() || playhead() > offset() + span())) refresh(playhead());
       else draw();
     },
   };

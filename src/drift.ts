@@ -6,7 +6,7 @@ type Edge = {time: number; direction: number};
 function matchEdges(edges: Edge[], energy: Float64Array, durationMs: number) {
   const bins = energy.length - 1;
   const step = Math.max(20, Math.ceil(durationMs / bins));
-  const radius = Math.max(1, Math.round(200 / step));
+  const radius = Math.max(1, Math.round(200 * bins / durationMs));
   const limit = Math.floor(10_000 / step);
   if(!limit) return;
   const scores: number[] = [];

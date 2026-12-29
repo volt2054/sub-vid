@@ -5,16 +5,16 @@ const starts = [1000, 2500, 4700, 7100, 9900, 11700, 14900, 16900, 20200, 22100]
 const cues = starts.map(startMs => ({startMs, endMs: startMs + 800, text: "Hi", translation: "你好"}));
 const duration = 26000;
 
-function recording(offset: number, rate: number) {
-  const peaks = new Float32Array(duration / 10);
+function recording(offset: number, rate: number, bins = duration / 10) {
+  const peaks = new Float32Array(bins);
   for(const cue of cues) {
-    peaks.fill(1, Math.round((cue.startMs * rate + offset) / 10), Math.round((cue.endMs * rate + offset) / 10));
+    peaks.fill(1, Math.round((cue.startMs * rate + offset) * bins / duration), Math.round((cue.endMs * rate + offset) * bins / duration));
   }
   return peaks;
 }
 
 it("corrects an offset and a growing delay across the track", () => {
-  const result = estimateDrift(cues, recording(300, 1.01), duration)!;
+  const result = estimateDrift(cues, recording(300, 1.01, 48000), duration)!;
   for(const [index, cue] of result.entries()) {
     expect(Math.abs(cue.startMs - (starts[index] * 1.01 + 300))).toBeLessThan(50);
     expect(cue.translation).toBe("你好");

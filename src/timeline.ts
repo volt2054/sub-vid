@@ -182,6 +182,10 @@ export function setupTimeline(onMove: (index: number, cue: Cue) => void) {
   });
 
   return {
+    waveform() {
+      const durationMs = Math.round((player?.duration ?? 0) * 1000);
+      return {peaks, durationMs: Number.isFinite(durationMs) && durationMs > 0 ? durationMs : audioDuration};
+    },
     setCues(next: Cue[]) {
       cues = next;
       drag = undefined;

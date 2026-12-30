@@ -16,6 +16,7 @@ Sub Vid turns audio and video into editable subtitles in your browser. The app d
 - Add speaker labels manually or enable experimental speaker detection before uploading. The editor uses consistent colours for each speaker label. Exports include speaker names in the subtitle text.
 - Scrub the audio waveform, zoom in and scroll through the timeline, and drag subtitle blocks or their edges to adjust timing. The timeline also works with imported subtitles before attaching media.
 - Edit translations next to the original text. Drafts keep both lines and you can download a bilingual SRT.
+- With media attached, choose **Cue tools** → **Check drift** to compare subtitle gaps with the audio waveform. Review the proposed shifts before applying them to the whole track. Continuous sound or too few gaps can prevent a reliable match.
 - Open **Cue tools** to undo or redo edits, check timing and reading speed, or shift checked subtitles together. Leave all boxes unchecked to shift the whole transcript.
 - Download SRT, WebVTT, or plain text. Translate between English and Chinese and export a separate SRT with the original cue timings.
 

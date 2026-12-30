@@ -133,6 +133,11 @@
                 <input id="shift-ms" type="number" step="100" value="0" aria-label="Shift timing in milliseconds" />
                 <button id="apply-shift" type="button">Shift selected or all (ms)</button>
               </div>
+              <div class="tool-row">
+                <button id="check-drift" type="button">Check drift</button>
+                <button id="apply-drift" type="button" hidden>Apply correction</button>
+              </div>
+              <p id="drift-preview" role="status" hidden></p>
             </details>
             <p id="editor-status" role="status"></p>
             <div id="cue-checks" hidden></div>

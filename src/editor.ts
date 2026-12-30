@@ -1,3 +1,4 @@
+import { estimateDrift } from "./drift";
 import { setupTimeline } from "./timeline";
 import { readDrafts, writeDrafts } from "./drafts";
 import type { Draft } from "./drafts";
@@ -37,6 +38,8 @@ const renameSpeakerButton = document.querySelector<HTMLButtonElement>("#rename-s
 const findText = document.querySelector<HTMLInputElement>("#find-text")!;
 const replaceText = document.querySelector<HTMLInputElement>("#replace-text")!;
 const replaceAllButton = document.querySelector<HTMLButtonElement>("#replace-all")!;
+const driftPreview = document.querySelector<HTMLParagraphElement>("#drift-preview")!;
+const applyDrift = document.querySelector<HTMLButtonElement>("#apply-drift")!;
 const shiftMs = document.querySelector<HTMLInputElement>("#shift-ms")!;
 const applyShiftButton = document.querySelector<HTMLButtonElement>("#apply-shift")!;
 const colors = ["#7345b9", "#136c8f", "#98491f", "#157458", "#a43958"];
@@ -62,6 +65,13 @@ export function setupEditor(
   let redoStack: Cue[][] = [];
   let editingField: EventTarget | null = null;
   let undoStack: Cue[][] = [];
+  let correction: Cue[] | undefined;
+
+  function clearDrift() {
+    correction = undefined;
+    driftPreview.hidden = true;
+    applyDrift.hidden = true;
+  }
 
   const timeline = setupTimeline((index, cue) => {
     if(!active || cueList.querySelector('[aria-invalid="true"]')) return;
@@ -105,6 +115,7 @@ export function setupEditor(
   }
 
   function setPlayback(file?: File, peaks?: Float32Array) {
+    clearDrift();
     for(const element of [videoPlayer, audioPlayer]) {
       element.pause();
       element.removeAttribute("src");
@@ -198,6 +209,7 @@ export function setupEditor(
 
   function updateCues() {
     if(!active) return;
+    clearDrift();
     checks.hidden = true;
     const cues = Array.from(cueList.querySelectorAll<HTMLElement>(".cue"), row => {
       const start = row.querySelector<HTMLInputElement>(".cue-start")!;
@@ -283,6 +295,7 @@ export function setupEditor(
   }
 
   function renderCues(cues: Cue[]) {
+    clearDrift();
     checks.hidden = true;
     cueList.replaceChildren();
     for(const cue of cues) addRow(cue);
@@ -325,6 +338,7 @@ export function setupEditor(
     updateUndoButton();
     editor.hidden = false;
     draftName.value = draft.name;
+    clearDrift();
     checks.hidden = true;
     cueList.replaceChildren();
     timeline.setCues(draft.cues);
@@ -352,6 +366,7 @@ export function setupEditor(
     updateUndoButton();
     editor.hidden = true;
     editor.open = false;
+    clearDrift();
     checks.hidden = true;
     cueList.replaceChildren();
     playbackFile.value = "";
@@ -486,6 +501,42 @@ export function setupEditor(
     }
     pushUndo();
     applyStructuredCues(cues, `Replaced ${count} match${count === 1 ? "" : "es"}`);
+  });
+
+  document.querySelector("#check-drift")!.addEventListener("click", () => {
+    clearDrift();
+    driftPreview.hidden = false;
+    const {peaks, durationMs} = timeline.waveform();
+    if(!active || !peaks || !durationMs) {
+      driftPreview.textContent = "Attach media and wait for the waveform to load.";
+      return;
+    }
+    if(cueList.querySelector('[aria-invalid="true"]')) {
+      driftPreview.textContent = "Fix the highlighted subtitles before checking drift.";
+      return;
+    }
+    const next = estimateDrift(active.cues, peaks, durationMs);
+    if(!next) {
+      driftPreview.textContent = "No reliable match. Try shifting the timing manually.";
+      return;
+    }
+    const changes = next.map((cue, index) => cue.startMs - active!.cues[index].startMs);
+    if(changes.every(delta => delta === 0)) {
+      driftPreview.textContent = "No timing change suggested.";
+      return;
+    }
+    const first = active.cues.reduce((a, cue, i, cues) => cue.startMs < cues[a].startMs ? i : a, 0);
+    const last = active.cues.reduce((a, cue, i, cues) => cue.startMs > cues[a].startMs ? i : a, 0);
+    const shift = (delta: number) => `${delta > 0 ? "+" : ""}${delta} ms`;
+    driftPreview.textContent = `All ${next.length} subtitles · First ${shift(changes[first])} · Last ${shift(changes[last])}`;
+    correction = next;
+    applyDrift.hidden = false;
+  });
+
+  applyDrift.addEventListener("click", () => {
+    if(!correction) return;
+    pushUndo();
+    applyStructuredCues(correction, "Corrected subtitle drift");
   });
 
   applyShiftButton.addEventListener("click", () => {

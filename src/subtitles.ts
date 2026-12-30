@@ -181,7 +181,7 @@ export function mergeCueWithNext(cues: Cue[], index: number): Cue[] {
     startMs: first.startMs,
     endMs: Math.max(first.endMs, second.endMs),
     text: [first.text.trim(), second.text.trim()].filter(Boolean).join(" "),
-    translation: [first.translation, second.translation].filter(Boolean).join(" ") || undefined,
+    translation: [first.translation?.trim(), second.translation?.trim()].filter(Boolean).join(" ") || undefined,
     speaker: first.speaker || second.speaker || undefined,
   };
   return [...cues.slice(0, index), merged, ...cues.slice(index + 2)];

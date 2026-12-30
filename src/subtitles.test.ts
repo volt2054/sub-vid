@@ -289,6 +289,14 @@ describe("mergeCueWithNext", () => {
   });
 });
 
+it("trims whitespace-only translations when merging cues", () => {
+  const merged = mergeCueWithNext([
+    {...cue(0, 1000, "Hello"), translation: "   "},
+    {...cue(1000, 2000, "World"), translation: " 世界 "},
+  ], 0);
+  expect(merged[0].translation).toBe("世界");
+});
+
 it("exports a translation on a second line only for bilingual subtitles", () => {
   const cues = [{...cue(0, 1000, "Hello", "A"), translation: "你好"}];
   expect(writeSubtitles(cues, "srt", true)).toContain("A: Hello\n你好\n");

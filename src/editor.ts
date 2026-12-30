@@ -325,7 +325,9 @@ export function setupEditor(
     if(!previous || !active) return;
     editingField = null;
     const history = redo ? undoStack : redoStack;
-    history.push(structuredClone(active.cues));
+    if(redo || JSON.stringify(active.cues) !== JSON.stringify(previous)) {
+      history.push(structuredClone(active.cues));
+    }
     updateUndoButton();
     applyStructuredCues(previous, redo ? "Redid the last edit" : "Undid the last edit");
   }

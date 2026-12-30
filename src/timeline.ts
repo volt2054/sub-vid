@@ -68,10 +68,12 @@ export function setupTimeline(onMove: (index: number, cue: Cue) => void) {
     context.setTransform(scale, 0, 0, scale, 0, 0);
     context.clearRect(0, 0, width, canvas.clientHeight);
     context.fillStyle = "#a89ad9";
-    if(peaks?.length && audioDuration) {
+    const mediaDuration = Number.isFinite(player?.duration) ? Math.round(player!.duration * 1000) : 0;
+    const waveformDuration = audioDuration || mediaDuration;
+    if(peaks?.length && waveformDuration) {
       for(let x = 0; x < width; x++) {
-        const start = Math.floor((offset() + x * span() / width) * peaks.length / audioDuration);
-        const end = Math.min(peaks.length, Math.ceil((offset() + (x + 1) * span() / width) * peaks.length / audioDuration));
+        const start = Math.floor((offset() + x * span() / width) * peaks.length / waveformDuration);
+        const end = Math.min(peaks.length, Math.ceil((offset() + (x + 1) * span() / width) * peaks.length / waveformDuration));
         let peak = 0;
         for(let index = start; index < end; index++) peak = Math.max(peak, peaks[index]);
         const height = Math.max(1, peak * 54);
@@ -122,7 +124,7 @@ export function setupTimeline(onMove: (index: number, cue: Cue) => void) {
     draw();
   }
 
-  zoom.addEventListener("change", () => refresh(player ? playhead() : offset()));
+  zoom.addEventListener("change", () => refresh(player ? playhead() : undefined));
   pan.addEventListener("input", draw);
   new ResizeObserver(draw).observe(canvas);
 
